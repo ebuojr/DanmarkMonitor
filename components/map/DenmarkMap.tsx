@@ -381,11 +381,14 @@ export const DenmarkMap = forwardRef<DenmarkMapHandle, Props>(function DenmarkMa
 
     // ── Live vehicles — coloured dots ───────────────────────────────────────
     map.addSource('vehicles', { type: 'geojson', data: EMPTY_FC })
-    // Tween duration slightly under the 30s poll interval so every glide
-    // completes despite SWR timing jitter. Animators are created once —
-    // they survive style switches (getSource is resolved per frame).
+    // Tween duration == the 30s poll interval, so a dot is still gliding when
+    // the next snapshot lands. An earlier 25s tween left a ~5s frozen gap
+    // every cycle, which read as stop-start motion. Overshoot is safe: an
+    // early snapshot just restarts the tween from the current rendered
+    // position. Animators are created once — they survive style switches
+    // (getSource is resolved per frame).
     if (!vehicleAnimRef.current) {
-      vehicleAnimRef.current = createSourceAnimator(map, 'vehicles', { durationMs: 25_000 })
+      vehicleAnimRef.current = createSourceAnimator(map, 'vehicles', { durationMs: 30_000 })
     }
     map.addLayer({
       id: 'vehicle-circles',
@@ -419,9 +422,10 @@ export const DenmarkMap = forwardRef<DenmarkMapHandle, Props>(function DenmarkMa
     // The '✈' glyph is not present in the fontstack (renders as tofu), so
     // this ships as a circle layer — mirrors vehicle-circles.
     map.addSource('flights', { type: 'geojson', data: EMPTY_FC })
-    // 15s flight poll → 12s tween, same jitter margin as vehicles.
+    // 15s flight poll → 15s tween, matching vehicles: no idle gap between
+    // the end of one glide and the arrival of the next snapshot.
     if (!flightAnimRef.current) {
-      flightAnimRef.current = createSourceAnimator(map, 'flights', { durationMs: 12_000 })
+      flightAnimRef.current = createSourceAnimator(map, 'flights', { durationMs: 15_000 })
     }
     map.addLayer({
       id: 'flight-icons',
