@@ -10,9 +10,9 @@ const ADSB_URL = 'https://api.adsb.lol/v2/lat/56.3/lon/10.5/dist/250'
 // dropped — a plane that landed or left coverage otherwise lingers at its
 // last-known coordinate for the rest of the feed window.
 const MAX_POS_AGE_S = 60
-// Cold-cache adsbdb lookups allowed per poll; unresolved callsigns retry on
-// later polls until the 6h/15min caches warm up.
-const MAX_NEW_LOOKUPS_PER_POLL = 6
+// Enough to resolve nearly all aircraft in view at once. A new server instance
+// starts without its memory cache, and quiet periods mean few later polls.
+const MAX_NEW_LOOKUPS_PER_POLL = 72
 // A plane further than this from its route's origin→destination great circle
 // is flying a different leg than the typical route (e.g. a repositioned
 // callsign) — flagged so the UI can warn instead of presenting stale data
@@ -47,7 +47,7 @@ interface RawAircraft {
  * route for its callsign where one resolves. Route is enrichment only —
  * aircraft with unresolved callsigns (military/GA/charter) are kept with
  * `route: null` rather than excluded. Lookups are budgeted per poll
- * (MAX_NEW_LOOKUPS_PER_POLL cold lookups, 6 concurrent); the adsbdb client
+ * (MAX_NEW_LOOKUPS_PER_POLL cold lookups, 8 concurrent); the adsbdb client
  * caches hits 6h (15min for confirmed-unknown).
  */
 export const fetchLiveAircraft = cacheFeed(15, async () => {

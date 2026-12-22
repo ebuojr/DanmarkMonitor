@@ -7,7 +7,9 @@ const ADSBDB_BASE = 'https://api.adsbdb.com/v0/callsign'
 const POSITIVE_TTL_MS = 6 * 60 * 60_000
 const NEGATIVE_TTL_MS = 15 * 60_000
 const MAX_ENTRIES = 1000
-const MAX_CONCURRENCY = 6
+const MAX_CONCURRENCY = 8
+// Aircraft positions wait for this, so leave the rest to the next poll.
+const LOOKUP_WINDOW_MS = 2_500
 
 interface CacheEntry {
   at: number
@@ -93,6 +95,8 @@ export async function lookupRoute(callsign: string): Promise<FlightRoute | null>
     const res = await fetch(`${ADSBDB_BASE}/${encodeURIComponent(key)}`, {
       headers: { 'User-Agent': 'DanmarkMonitor/1.0' },
       signal: AbortSignal.timeout(1500),
+      // Known routes also survive between server instances.
+      next: { revalidate: POSITIVE_TTL_MS / 1000 },
     })
     if (!res.ok && res.status !== 404) return null
     json = (await res.json()) as RawFlightRouteResponse
@@ -156,9 +160,10 @@ export async function lookupRoutes(
     }
   }
 
+  const deadline = Date.now() + LOOKUP_WINDOW_MS
   let i = 0
   async function worker() {
-    while (i < queue.length) {
+    while (i < queue.length && Date.now() < deadline) {
       const idx = i++
       const callsign = queue[idx]
       const route = await lookupRoute(callsign)
