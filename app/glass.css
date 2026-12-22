@@ -20,7 +20,12 @@ html:root {
   --selected-ink: #003eb9;
   --selected-base: rgb(255 255 255 / 86%);
   --selected-edge: rgb(255 255 255 / 94%);
+  --selected-line: rgb(0 85 224 / 66%);
   --selected-icon: #0055e0;
+  --glass-card: rgb(255 255 255 / 58%);
+  --glass-hover: rgb(26 38 55 / 8%);
+  --glass-tint: rgb(0 85 224 / 11%);
+  --glass-track: rgb(26 38 55 / 9%);
 }
 html:root.dark {
   --glass-rim: rgb(244 248 255 / 16%);
@@ -34,7 +39,12 @@ html:root.dark {
   --selected-ink: #ffffff;
   --selected-base: rgb(194 215 255 / 19%);
   --selected-edge: rgb(230 243 255 / 18%);
+  --selected-line: rgb(214 230 255 / 48%);
   --selected-icon: #8abcff;
+  --glass-card: rgb(226 238 255 / 6%);
+  --glass-hover: rgb(226 238 255 / 11%);
+  --glass-tint: rgb(130 170 255 / 17%);
+  --glass-track: rgb(226 238 255 / 6%);
 }
 @supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
   html:root { --glass-base: rgb(242 246 251 / 82%); --glass-heavy: rgb(248 250 254 / 88%); }
@@ -59,6 +69,23 @@ html:root.dark {
   --muted-foreground: var(--glass-label);
   border-radius: 20px;
 }
+/* Everything inside a panel is a light tint on the same sheet of glass, so
+   the material continues from the head down through lists and controls. */
+.info-sheet, .desktop-panel, .map-detail, .filter-menu, .style-menu, .feed-menu, .search-panel, .stat-map-key {
+  --card: var(--glass-card); --subtle: var(--glass-card); --hover: var(--glass-hover);
+  --muted: var(--glass-pressed); --control: var(--glass-pressed); --blue-soft: var(--glass-tint);
+  --border: var(--glass-divider); --divider: var(--glass-divider); --line: var(--glass-divider);
+}
+:is(.info-sheet, .desktop-panel, .map-detail, .filter-menu, .style-menu) .segments { background: var(--glass-track); gap: 2px; padding: 3px; border-radius: 14px; }
+:is(.info-sheet, .desktop-panel, .map-detail, .filter-menu, .style-menu) .segments button { background: transparent; border-radius: 11px; }
+:is(.info-sheet, .desktop-panel, .map-detail, .filter-menu, .style-menu) .segments button[aria-pressed=true] {
+  background: var(--selected-base); color: var(--selected-ink); box-shadow: inset 0 0 0 1px var(--selected-line);
+}
+.stat-panel .stat-topics { background: var(--glass-track); border-color: transparent; }
+.stat-panel .stat-topics button { border-radius: 11px; }
+.stat-panel .stat-topics button[aria-pressed=true] {
+  background: var(--selected-base); color: var(--selected-ink); box-shadow: inset 0 0 0 1px var(--selected-line);
+}
 .map-detail > [data-slot="card"] { background: transparent; }
 .map-detail [data-slot="card-header"] { background: var(--glass-glow); }
 .map-detail button, .filter-menu .icon-btn, .style-menu .icon-btn, .feed-menu .icon-btn { border-radius: 12px; }
@@ -74,9 +101,7 @@ html:root.dark {
 .monitor[data-sheet=true] :is(.map-navigation,.map-notice) { visibility: hidden; }
 .sheet-content .panel-title { background: transparent; }
 .sheet-content .panel-title h2 { font-size: clamp(16px, 4.65vw, 20px); }
-.sheet-content .details, .sheet-content .overview {
-  background: var(--surface); scroll-padding-bottom: 20px;
-}
+.sheet-content .details, .sheet-content .overview { scroll-padding-bottom: 20px; }
 .sheet-content .details { padding-bottom: 26px; }
 .sheet-content .sources-link {
   padding: 13px 18px 22px; flex-wrap: wrap; gap: 5px 10px;
@@ -173,6 +198,7 @@ html:root.dark {
     --glass-base: var(--background); --glass-heavy: var(--background);
     --glass-glow: transparent; --glass-rim: var(--foreground); --glass-highlight: transparent;
     --glass-label: var(--foreground); --glass-text: var(--foreground); --glass-shadow: none;
+    --glass-card: var(--card); --glass-hover: var(--hover); --glass-tint: var(--blue-soft); --glass-track: var(--card);
     --selected-base: var(--foreground); --selected-ink: var(--background); --selected-icon: var(--background);
   }
   .map-dock, .layers, .topbar, .mast, .desktop-panel, .map-actions > .glass, .pocket, .map-detail, .map-notice,

@@ -43,6 +43,13 @@ export function placeName(name: string, locale: Locale = 'da') {
   return (place ? place[1] + name.slice(place[0].length) : name).replace(' Lufthavn', ' Airport')
 }
 
+/** For route data that mixes English and local spellings. */
+export function cityName(name: string, locale: Locale = 'da') {
+  if (locale !== 'da') return placeName(name, locale)
+  const place = PLACES.find(([, english]) => startsWithName(name, english))
+  return place ? place[0] + name.slice(place[1].length) : name
+}
+
 /** Every spelling a search should find, whichever language the source uses. */
 export function placeAliases(name = '') {
   const other = PLACES.filter(([, english]) => startsWithName(name, english)).map(([local, english]) => local + name.slice(english.length))

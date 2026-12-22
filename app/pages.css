@@ -105,7 +105,6 @@ html:has(.doc) { overflow-x: clip; }
 
 /* The same pages, linked from the end of the overview on the map. */
 .page-links { display: flex; flex-wrap: wrap; gap: 0 16px; padding: 8px 20px; background: var(--card); font-size: 13px; color: var(--muted-foreground); }
-.monitor .desktop-panel .page-links { background-color: transparent; }
 .page-links a { display: inline-flex; align-items: center; min-height: 32px; }
 .sheet-content .page-links a { min-height: 44px; }
 @media (pointer: coarse) { .page-links a { min-height: 44px; } }

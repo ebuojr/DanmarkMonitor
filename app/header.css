@@ -23,10 +23,11 @@ html:root.dark { --logo-signal: #ff4650; }
 /* The panel's shadow must not darken the head that it continues. */
 .mast { z-index: 4; clip-path: inset(-24px -24px 0); }
 .monitor[data-collapsed=true] .mast { width: auto; border-radius: 22px; clip-path: none; border-color: var(--glass-rim); }
-.monitor .desktop-panel :is(.panel-title, .overview, .details, .weather-hero) { background-color: transparent; }
-.monitor .desktop-panel .overview { gap: 0; }
-.monitor .desktop-panel .overview > * + * { border-top: 1px solid var(--divider); }
-.monitor .desktop-panel :is(.summary-card, .traffic, .traffic button) { background-color: transparent; }
+/* The sheet on phones holds the same content as the panel on desktop. */
+:is(.monitor .desktop-panel, .sheet-content) :is(.panel-title, .overview, .details, .weather-hero) { background-color: transparent; }
+:is(.monitor .desktop-panel, .sheet-content) .overview { gap: 0; }
+:is(.monitor .desktop-panel, .sheet-content) .overview > * + * { border-top: 1px solid var(--divider); }
+:is(.monitor .desktop-panel, .sheet-content) :is(.summary-card, .traffic, .traffic button, .page-links) { background-color: transparent; }
 .live-status { border-radius: 12px; padding-inline: 8px; }
 .live-status i { border-radius: 50%; width: 7px; height: 7px; }
 .live-status[data-online=true] i { background: var(--green); }

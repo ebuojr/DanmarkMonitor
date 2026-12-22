@@ -531,7 +531,6 @@ input::placeholder { opacity: 1; color: var(--muted-foreground); }
 .grip::after { content: ''; position: absolute; inset: 0 20% -21px; touch-action: pan-x; }
 .grip i, .pocket-open i { height: 4px; width: 36px; background: var(--control); }
 .sheet-content { display: flex; flex-direction: column; min-height: 0; }
-.sheet-content .overview { background: var(--background); }
 .sheet-frame[hidden], .sheet-dim[hidden], .info-sheet[hidden] { display: none; }
 .sheet-content .panel-title { padding: 2px 9px 7px 16px; }
 .sheet-content .weather-hero { height: clamp(136px, 38vw, 203px); }

@@ -77,6 +77,72 @@ test('English alerts distinguish translated headings from Danish prose and flag 
   assert.match(html, /22 December 2026 at 09:25/)
 })
 
+test('Copenhagen without a board lists airborne flights and leads to the airport in both languages and directions', async () => {
+  const { CopenhagenBoard } = await import('../components/widgets/FlightBoard.tsx')
+  for (const [locale, addresses] of [
+    ['da', { D: 'flyinformation/afgange', A: 'flyinformation/ankomster' }],
+    ['en', { D: 'en/flight-information/departures', A: 'en/flight-information/arrivals' }],
+  ]) for (const direction of ['D', 'A']) {
+    const { default: Layout } = await import(`../app/(${locale})/layout.tsx`)
+    const now = Date.parse('2026-12-22T13:00:00Z')
+    const airport = (iata, municipality) => ({ iata, municipality, name: '', lat: 0, lon: 0, countryIso: '' })
+    const ends = [airport('MUC', 'Munich'), airport('CPH', 'Copenhagen')]
+    const [origin, destination] = direction === 'A' ? ends : ends.reverse()
+    const aircraft = [{
+      id: 'a', callsign: 'SAS1', lat: 55, lon: 12.6, alt: 9000, speed: 300, category: '',
+      heading: direction === 'A' ? 0 : 180, route: { airline: 'SAS', origin, destination }, routeMismatch: false,
+    }]
+    const render = live => renderToStaticMarkup(h(Layout, null, h(CopenhagenBoard, { direction, live, now, onFocus() {} })))
+    const link = `href="https://www.cph.dk/${addresses[direction]}" target="_blank" rel="noopener noreferrer"`
+    for (const live of [null, { aircraft: [], updatedAt: '' }]) {
+      assert.ok(render(live).includes(link))
+      assert.doesNotMatch(render(live), /<button/)
+    }
+    const html = render({ aircraft, updatedAt: '2026-12-22T13:00:00Z' })
+    assert.ok(html.includes(link))
+    assert.match(html, locale === 'da' ? /<button.*München/ : /<button.*Munich/)
+    assert.match(html, direction === 'D' ? /<b>69 km/ : /<b>[a-z]+\. 14[.:]10<\/b>/)
+  }
+})
+
+test('the flight panel starts at Billund and restores the correct list when reopened from a plane', async () => {
+  const { FlightBoard } = await import('../components/widgets/FlightBoard.tsx')
+  const { default: Layout } = await import('../app/(en)/layout.tsx')
+  const selected = activeTarget => {
+    const html = renderToStaticMarkup(h(Layout, null, h(FlightBoard, { activeTarget, onFocus() {}, onClear() {} })))
+    return [...html.matchAll(/<button[^>]*aria-pressed="true"[^>]*>(.*?)<\/button>/g)]
+      .map(match => match[1].replace(/<[^>]*>/g, ''))
+  }
+  const plane = { kind: 'flight', id: 'a', lat: 55, lon: 12.6 }
+  assert.deepEqual(selected(null), ['Flight board', 'BLL', 'Departures'])
+  assert.deepEqual(selected(plane), ['In the air'])
+  assert.deepEqual(selected({ ...plane, board: 'A' }), ['Flight board', 'CPH', 'Arrivals'])
+  assert.deepEqual(selected({ ...plane, board: 'D' }), ['Flight board', 'CPH', 'Departures'])
+})
+
+test('the Copenhagen list distinguishes loading, expired positions and an empty live feed', async () => {
+  const { CopenhagenBoard } = await import('../components/widgets/FlightBoard.tsx')
+  const { currentFlights } = await import('../lib/flightNavigation.ts')
+  const { default: Layout } = await import('../app/(en)/layout.tsx')
+  const now = Date.parse('2026-12-22T13:00:00Z')
+  const snapshot = { aircraft: [], updatedAt: new Date(now).toISOString() }
+  const render = (live, loading = false) => renderToStaticMarkup(h(Layout, null, h(CopenhagenBoard, {
+    direction: 'A', live, loading, now, onFocus() {},
+  })))
+  const loading = render(null, true)
+  const stale = render(currentFlights(snapshot, now + 60_001))
+  const empty = render(currentFlights(snapshot, now))
+  for (const html of [loading, stale, empty]) {
+    assert.match(html, /All arrivals at cph\.dk/)
+    assert.doesNotMatch(html, /<button/)
+  }
+  assert.doesNotMatch(loading, /unavailable|No known arrivals|Estimated from ADS-B/)
+  assert.match(stale, /Aircraft positions are unavailable/)
+  assert.doesNotMatch(stale, /No known arrivals|Estimated from ADS-B/)
+  assert.match(empty, /No known arrivals/)
+  assert.match(empty, /Estimated from ADS-B/)
+})
+
 test('source links use supplied destinations in order, escape text and isolate new tabs', () => {
   const html = renderToStaticMarkup(h(Linked, {
     text: 'Read [A & B] and [<details>]', to: ['https://example.org/a', 'https://example.org/b'],
