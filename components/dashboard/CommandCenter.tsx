@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useCallback, useEffect, useRef, useSyncExternalStore, type Dispatch, type SetStateAction } from 'react'
+import { useState, useCallback, useEffect, useEffectEvent, useMemo, useRef, useSyncExternalStore, type Dispatch, type SetStateAction } from 'react'
 import dynamic from 'next/dynamic'
 import { Drawer } from '@base-ui/react/drawer'
 import { Popover } from '@base-ui/react/popover'
@@ -19,6 +19,7 @@ import { timeLabel, dateLabel } from '@/lib/display'
 import { useStatistics } from '@/lib/hooks/useStatistics'
 import { national, areaName, statNumber } from '@/lib/statistics'
 import type { StatSelection } from '@/lib/types/statistics'
+import { mapView } from '@/lib/routes'
 import { ColumnNote, MetricPicker, StatisticsPocket, StatCaption, StatKey } from '@/components/statistics/StatisticsControls'
 import { FilterMenu, LayerControls } from '@/components/map/LayerControls'
 import { MapStyleToggle } from '@/components/map/MapStyleToggle'
@@ -82,9 +83,17 @@ export function CommandCenter() {
   const [activeTarget, setActiveTarget] = useState<FocusTarget | null>(null)
   const [returnPage, setReturnPage] = useState<Page | null>(null)
   const [airportSearch, setAirportSearch] = useState(0)
+  // A layer opened by a link such as `/#ships`. It is shown on top of the
+  // user's saved layers for this visit and never saved among them.
+  const [linkedLayer, setLinkedLayer] = useState<LayerType | null>(null)
+  const chosenLayers = useMemo(() => !linkedLayer || activeLayers.has(linkedLayer) ? activeLayers
+    : new Set([...activeLayers, linkedLayer]), [activeLayers, linkedLayer])
   // A choropleth temporarily hides live markers without overwriting the user's saved layers.
-  const visibleLayers = inStatistics ? noLayers : activeLayers
-  const layerList = [...visibleLayers].reverse().find(layer => layer !== 'weather')
+  const visibleLayers = inStatistics ? noLayers : chosenLayers
+  // The phone's list button follows the layer the user or a link opened last.
+  const [latestLayer, setLatestLayer] = useState<LayerType | null>(null)
+  const layerList = latestLayer && latestLayer !== 'weather' && visibleLayers.has(latestLayer) ? latestLayer
+    : [...visibleLayers].reverse().find(layer => layer !== 'weather')
   const map = useRef<DenmarkMapHandle | null>(null)
   const pendingTarget = useRef<FocusTarget | null>(null)
   // The lists can be ready before the asynchronous MapLibre module.
@@ -176,7 +185,8 @@ export function CommandCenter() {
     navigate('weather')
   }
   const enable = (layer: LayerType) => {
-    setLayers(prev => prev.has(layer) ? prev : new Set([...prev, layer]))
+    setLatestLayer(layer)
+    if (layer !== linkedLayer) setLayers(prev => prev.has(layer) ? prev : new Set([...prev, layer]))
     setSheet(false)
   }
   const focus = (target: FocusTarget) => {
@@ -225,6 +235,30 @@ export function CommandCenter() {
     setCity(name)
     focus({ kind: 'point', lon: city.lon, lat: city.lat, zoom: 10 })
   }
+  const openLinkedView = useEffectEvent(() => {
+    const view = mapView(window.location.hash)
+    if (!view) {
+      // Back from a linked view to the plain address, which had none of it.
+      if (linkedLayer) navigate('overview')
+      setLinkedLayer(null)
+      if (inStatistics) exitStatistics()
+      setSheet(false)
+      return
+    }
+    if (view === 'statistics') return chooseStat(national, true)
+    navigate(view)
+    setLinkedLayer(view)
+    setLatestLayer(view)
+    // On a phone the map comes first, except for prices, which are only in the sheet.
+    setSheet(view === 'energy' && window.matchMedia(smallScreen).matches)
+  })
+  // Runs after the effect above that closes the sheet on wide screens.
+  useEffect(() => {
+    const open = () => queueMicrotask(() => openLinkedView())
+    if (window.location.hash) open()
+    window.addEventListener('hashchange', open)
+    return () => window.removeEventListener('hashchange', open)
+  }, [])
   const panel = { page, statistics, place, cityWeather, navigate, select: locateCity, focus, showLayer: enable, activeTarget, clearFocus, openNews }
   const vehicleFilters = { vehicleTypes, onVehicleTypeToggle: toggleVehicle, roadCategories, onRoadCategoryToggle: toggleRoad }
 
@@ -234,12 +268,14 @@ export function CommandCenter() {
       if (inStatistics) exitStatistics()
       setVehicles(new Set(VEHICLE_TYPE_IDS))
       setRoads(new Set(ROAD_CATEGORY_IDS))
+      setLinkedLayer(null)
       setLayers(defaultLayers)
     },
   }
 
   return (
     <main className="monitor" data-statistics={inStatistics} data-collapsed={collapsed} data-style={mapStyle} data-sheet={sheet}>
+      <h1 className="sr-only">{t.heading}</h1>
       <DenmarkMap ref={attachMap} activeLayers={visibleLayers} statistics={inStatistics ? statistics : undefined} mapStyle={mapStyle} {...vehicleFilters}
         onDeselect={deselect} cities={cityWeather.conditions} selectedCity={city} onCitySelect={selectCity} />
 
@@ -313,7 +349,12 @@ export function CommandCenter() {
             if (inStatistics) {
               exitStatistics()
               enable(layer)
-            } else toggle(setLayers, layer)
+            } else {
+              if (!visibleLayers.has(layer)) setLatestLayer(layer)
+              if (layer === linkedLayer) setLinkedLayer(null)
+              // Turning off a layer that only the link had turned on leaves the saved ones alone.
+              if (layer !== linkedLayer || activeLayers.has(layer)) toggle(setLayers, layer)
+            }
           }} />
       </div>
 

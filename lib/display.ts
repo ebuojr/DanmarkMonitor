@@ -24,6 +24,13 @@ export function dateLabel(date: string | number, locale: Locale = 'da') {
 const longDay = dateFormats({ weekday: 'long', day: 'numeric', month: 'long' })
 const longDate = dateFormats({ dateStyle: 'long' })
 
+const fullDate = dateFormats({ weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+
+/** "tirsdag den 22. december 2026" */
+export function fullDateLabel(date: string | number, locale: Locale = 'da') {
+  return fullDate[locale].format(new Date(date))
+}
+
 export function longDateLabel(date: string | number, locale: Locale = 'da') {
   return longDate[locale].format(new Date(date))
 }

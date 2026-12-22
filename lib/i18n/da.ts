@@ -3,8 +3,8 @@
 // where the text is shown (see components/ui/linked.tsx).
 export const da = {
   meta: {
-    description: 'Følg Danmark på et interaktivt kort med vejr, elpriser, energiproduktion, tog, busser, vejtrafik, fly, nyheder og nøgletal for alle 98 kommuner.',
-    share: 'Realtids situationsoverblik over Danmark — vejr, energi, transport og nyheder.',
+    title: 'Live kort over Danmark: tog, skibe, fly og vejr',
+    description: 'Gratis live kort over Danmark. Følg tog, busser, skibe og fly, og se vejr, vejarbejde, elpriser, nyheder og tal for alle 98 kommuner.',
     keywords: [
       'Danmark', 'live kort', 'vejr', 'DMI', 'energi', 'elspot', 'transport', 'S-tog',
       'kommuner', 'statistik', 'befolkning', 'metro', 'bus', 'vejtrafik', 'nyheder', 'fly', 'realtid', 'dashboard',
@@ -30,7 +30,15 @@ export const da = {
     stocks: 'Danske aktier', statistics: 'Danmark i tal',
   },
 
+  // The pages beside the map. Their longer texts are in lib/content.
+  links: {
+    title: 'Læs mere',
+    prices: 'Elpriser i dag', municipalities: 'De 98 kommuner', transport: 'Tog og busser live',
+    ships: 'Skibe live', about: 'Om Danmark Monitor',
+  },
+
   shell: {
+    heading: 'Danmark Monitor: live kort over Danmark med tog, skibe, fly og vejr',
     home: 'DanmarkMonitor – vis overblik',
     showOverview: 'Vis overblik',
     hideOverview: 'Skjul overblik',

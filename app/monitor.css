@@ -274,6 +274,8 @@ input::placeholder { opacity: 1; color: var(--muted-foreground); }
   display: flex; flex-direction: column; overflow: hidden;
 }
 .search-panel input { min-width: 0; }
+/* The field is always ready to type in when the search opens, so the cursor is enough. */
+.search-panel input:focus-visible { outline: none; }
 .search-panel button { min-height: 43px; }
 
 

@@ -1,0 +1,112 @@
+/* Pages to read beside the map: prices, municipalities, trains, ships, about.
+   The map fills a fixed screen. These pages scroll as ordinary documents, so
+   the keyboard, the address bar and the way back work as readers expect. */
+html:has(.doc), html:has(.doc) body {
+  height: auto; min-height: 100%; overflow: visible; overscroll-behavior: auto;
+}
+html:has(.doc) { overflow-x: clip; }
+@supports not selector(:has(*)) {
+  .doc { height: 100vh; overflow-y: auto; }
+}
+.doc {
+  --doc-left: max(16px, env(safe-area-inset-left));
+  --doc-right: max(16px, env(safe-area-inset-right));
+  min-height: 100vh; min-height: 100dvh;
+  padding: max(16px, env(safe-area-inset-top)) var(--doc-right) max(32px, env(safe-area-inset-bottom)) var(--doc-left);
+  background: radial-gradient(90% 460px at 50% -120px, rgb(0 85 255 / 20%), transparent) var(--taste-ground);
+  color: var(--taste-ink); font: 400 16px/26px var(--taste-sans);
+}
+.doc :is(.doc-head, .doc-main, .doc-foot) { width: 100%; max-width: 760px; margin-inline: auto; }
+.doc-head, .doc-table, .doc-foot ul {
+  background: linear-gradient(155deg, var(--glass-glow), transparent 52%), var(--glass-base);
+  border: 1px solid var(--glass-rim); border-radius: 22px;
+}
+.doc-head { display: flex; align-items: center; justify-content: space-between; height: 56px; padding: 0 6px 0 14px; }
+.doc-brand, .doc-language {
+  display: inline-flex; align-items: center; gap: 9px; min-height: 44px; padding-inline: 8px; border-radius: 14px;
+  font: 500 14px/20px var(--taste-sans);
+}
+.doc-brand { margin-left: -8px; font-size: 16px; font-weight: 600; letter-spacing: -.015em; }
+.doc-main { padding: clamp(32px, 8vw, 64px) 0 40px; }
+.doc h1 {
+  font: 600 clamp(29px, 7.6vw, 48px)/1.1 var(--taste-display); font-stretch: 112%;
+  letter-spacing: -.02em; text-wrap: balance;
+}
+.doc-lead { margin-top: 18px; font-size: clamp(17px, 4.4vw, 19px); line-height: 1.55; color: rgb(255 255 255 / 82%); text-wrap: pretty; }
+.doc-lead p + p { margin-top: 10px; }
+.doc-open {
+  display: inline-flex; align-items: center; gap: 10px; min-height: 48px; margin: 24px 0 8px; padding: 10px 20px;
+  border-radius: 24px; background: var(--taste-ink); color: #000; font: 500 15px/20px var(--taste-sans);
+}
+.doc h2 { margin: 40px 0 10px; font: 500 21px/28px var(--taste-sans); letter-spacing: -.01em; }
+.doc :is(section p, section li, dd) { color: rgb(255 255 255 / 74%); text-wrap: pretty; }
+.doc section p + p { margin-top: 10px; }
+.doc section ul { display: grid; gap: 8px; padding-left: 20px; list-style: disc; }
+.doc section li::marker { color: var(--blue); }
+.doc :is(section, .doc-lead) a, .doc-code { color: var(--taste-ink); text-decoration: underline; text-decoration-color: rgb(255 255 255 / 40%); text-underline-offset: 3px; }
+.doc section b, .doc dt { color: var(--taste-ink); font-weight: 500; }
+.doc dl { display: grid; gap: 14px; }
+
+/* Columns share the width of a phone, so nothing has to scroll sideways. */
+.doc-table {
+  width: 100%; margin-top: 28px; border-collapse: separate; border-spacing: 0;
+  font-size: 15px; line-height: 20px; font-variant-numeric: tabular-nums;
+}
+.doc h2 + .doc-table { margin-top: 0; }
+.doc-table caption { padding: 0 4px 12px; text-align: left; font-weight: 500; text-wrap: balance; }
+.doc-table caption::first-letter { text-transform: uppercase; }
+.doc-table small { display: block; font-size: 12px; line-height: 17px; font-weight: 400; color: rgb(255 255 255 / 62%); }
+.doc-table :is(th, td) { padding: 11px 8px; vertical-align: top; text-align: right; font-weight: 500; border-top: 1px solid var(--glass-divider); }
+.doc-table :is(th, td):first-child { padding-left: 16px; text-align: left; }
+.doc-table :is(th, td):last-child { padding-right: 16px; }
+.doc-table thead :is(th, td) { border-top: 0; color: rgb(255 255 255 / 74%); font-size: 13px; line-height: 18px; }
+.doc-rows :is(th, td) { padding-block: 8px; }
+.doc-rows tbody th { font-weight: 400; }
+.doc-rows [aria-current] :is(th, td) { background: rgb(0 85 255 / 34%); font-weight: 600; }
+.doc-total :is(th, td) { background: rgb(255 255 255 / 6%); }
+.doc-total th { font-weight: 500; }
+.doc-areas tbody th { overflow-wrap: anywhere; }
+.doc-sources td { width: 72%; text-align: left; font-weight: 400; }
+
+.doc-foot { padding-top: 4px; }
+.doc-foot h2 { margin-top: 0; }
+.doc-foot ul { overflow: hidden; }
+.doc-foot li + li { border-top: 1px solid var(--glass-divider); }
+.doc-foot li a { display: flex; align-items: center; justify-content: space-between; min-height: 50px; padding: 0 14px 0 18px; font-weight: 500; font-size: 15px; }
+.doc-foot li svg { color: rgb(255 255 255 / 55%); }
+.doc-code { display: inline-flex; align-items: center; min-height: 44px; margin-top: 12px; font-size: 14px; }
+
+@media (hover: hover) and (pointer: fine) {
+  .doc-open:hover { background: rgb(255 255 255 / 86%); }
+  .doc :is(.doc-language, .doc-foot li a):hover { background: var(--glass-pressed); }
+  .doc :is(section, .doc-lead) a:hover { text-decoration-color: currentColor; }
+}
+.doc a:focus-visible { outline-offset: 2px; }
+.doc-foot li a:focus-visible { outline-offset: -3px; border-radius: 20px; }
+@media (max-width: 480px) {
+  .doc-table { font-size: 14px; }
+  .doc-areas { font-size: 13px; }
+  .doc-areas thead th { font-size: 11px; line-height: 15px; }
+  .doc-areas thead small { font-size: 10px; line-height: 14px; }
+  .doc-areas :is(th, td) { padding-inline: 4px; }
+  .doc-areas :is(th, td):first-child { padding-left: 12px; }
+  .doc-areas :is(th, td):last-child { padding-right: 12px; }
+}
+@media (max-width: 371px) {
+  .doc-areas { font-size: 12px; }
+  .doc-areas :is(th, td) { padding-inline: 3px; }
+  .doc-areas :is(th, td):first-child { padding-left: 10px; }
+  .doc-areas :is(th, td):last-child { padding-right: 10px; }
+}
+/* The smallest phones have room for whole names or for the growth, not both. */
+@media (max-width: 340px) {
+  .doc-areas :is(th, td):nth-child(3) { display: none; }
+}
+
+/* The same pages, linked from the end of the overview on the map. */
+.page-links { display: flex; flex-wrap: wrap; gap: 0 16px; padding: 8px 20px; background: var(--card); font-size: 13px; color: var(--muted-foreground); }
+.monitor .desktop-panel .page-links { background-color: transparent; }
+.page-links a { display: inline-flex; align-items: center; min-height: 32px; }
+.sheet-content .page-links a { min-height: 44px; }
+@media (pointer: coarse) { .page-links a { min-height: 44px; } }
+.page-links a:hover { color: var(--foreground); }

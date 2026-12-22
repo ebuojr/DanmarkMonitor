@@ -19,7 +19,7 @@ Check a change with `npm test`, `npm run lint` and `npm run build`.
 
 ## Good to know
 
-- **Languages:** texts are in `lib/i18n/da.ts` and `lib/i18n/en.ts`. News and traffic messages exist only in Danish.
+- **Languages:** texts are in `lib/i18n/da.ts` and `lib/i18n/en.ts`, and those of the pages beside the map in `lib/content`. News and traffic messages exist only in Danish.
 - **Positions:** trains and buses are estimated, and ships can be a few minutes old. Not for navigation.
 - **Ship backup:** `npm run ships` downloads a recorded day (about 600 MB) to show if the live source is down.
 - **Municipal borders:** `scripts/municipalities.mjs` rebuilds them with mapshaper.

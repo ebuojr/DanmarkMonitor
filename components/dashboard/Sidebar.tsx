@@ -25,6 +25,7 @@ import { useFlightTracking } from '@/lib/hooks/useFlightTracking'
 import { formatNumber } from '@/lib/display'
 import type { Dictionary } from '@/lib/i18n/locale'
 import { placeName, warningEvent } from '@/lib/i18n/source'
+import { routes, subpages } from '@/lib/routes'
 import { LanguageLink } from '@/components/LanguageLink'
 import { useLocale, useText } from '@/components/LocaleProvider'
 import { Linked } from '@/components/ui/linked'
@@ -48,7 +49,8 @@ interface Props {
 }
 
 export function Sidebar({ page, statistics, navigate, place, cityWeather, select, focus, showLayer, activeTarget, clearFocus, openNews, dismiss }: Props) {
-  const { overview: t, pages } = useText()
+  const locale = useLocale()
+  const { overview: t, pages, links } = useText()
   const titleRef = useRef<HTMLHeadingElement>(null)
   const previous = useRef(page)
   useEffect(() => {
@@ -85,6 +87,9 @@ export function Sidebar({ page, statistics, navigate, place, cityWeather, select
           <MarketSummary open={() => navigate('stocks')} />
           {/* The phone's top bar has no room for the language. */}
           {dismiss && <LanguageLink variant="row" className="summary-card market-summary"/>}
+          <nav className="page-links" aria-label={links.title}>
+            {subpages.map(topic => <a key={topic} href={routes[topic][locale]}>{links[topic]}</a>)}
+          </nav>
           <div className="sources-link">
             <a href="https://github.com/ebuojr/DanmarkMonitor" target="_blank" rel="noopener noreferrer">{t.github}</a>
             <span><Linked text={t.weatherSource} to={['https://www.met.no/']}/></span>

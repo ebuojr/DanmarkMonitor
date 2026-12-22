@@ -1,0 +1,33 @@
+# Danmark Monitor
+
+> Free live map of Denmark with trains, buses, ships, flights, roads, weather, electricity prices, news and statistics for all 98 municipalities. It runs in the browser, needs no login and is open source. In Danish and English.
+
+The map itself needs JavaScript. The pages below are plain HTML with the facts and figures.
+
+## Pages in English
+
+- [Live map of Denmark](https://danmark-monitor.vercel.app/en)
+- [Electricity prices in Denmark today](https://danmark-monitor.vercel.app/en/electricity-prices-today): spot price hour by hour for DK1 and DK2, excluding VAT, tariffs and taxes
+- [The 98 municipalities of Denmark](https://danmark-monitor.vercel.app/en/municipalities): population, growth, unemployment and income
+- [Live trains and buses](https://danmark-monitor.vercel.app/en/trains-and-buses)
+- [Live ships in Danish waters](https://danmark-monitor.vercel.app/en/ship-traffic)
+- [About, data sources and licences](https://danmark-monitor.vercel.app/en/about)
+
+## Sider på dansk
+
+- [Live kort over Danmark](https://danmark-monitor.vercel.app)
+- [Elpriser i dag, time for time](https://danmark-monitor.vercel.app/elpriser-i-dag)
+- [Danmarks 98 kommuner i tal](https://danmark-monitor.vercel.app/kommuner)
+- [Tog og busser live](https://danmark-monitor.vercel.app/tog-og-busser)
+- [Skibe i danske farvande live](https://danmark-monitor.vercel.app/skibstrafik)
+- [Om Danmark Monitor](https://danmark-monitor.vercel.app/om)
+
+## Limits
+
+- Train and bus positions are estimated. The Copenhagen Metro has no live positions.
+- Ship positions are typically a few minutes old. Not for navigation.
+- Danmark Monitor is not an official service. Each data source has its own terms, listed on the about page.
+
+## Source code
+
+- [GitHub](https://github.com/ebuojr/DanmarkMonitor)

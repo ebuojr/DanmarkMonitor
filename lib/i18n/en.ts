@@ -3,8 +3,8 @@ import type { Dictionary } from './da'
 // British English. Names of Danish authorities use their official English name.
 export const en: Dictionary = {
   meta: {
-    description: 'Follow Denmark on an interactive map with weather, electricity prices, power production, trains, buses, road traffic, flights, news and key figures for all 98 municipalities.',
-    share: 'A real-time overview of Denmark — weather, energy, transport and news.',
+    title: 'Live map of Denmark: trains, ships, flights, weather',
+    description: 'Free live map of Denmark. Follow trains, buses, ships and flights, and see weather, roadworks, electricity prices, news and figures for all 98 municipalities.',
     keywords: [
       'Denmark', 'live map', 'weather', 'DMI', 'energy', 'electricity prices', 'transport', 'S-train', 'Copenhagen',
       'municipalities', 'statistics', 'population', 'metro', 'bus', 'road traffic', 'news', 'flights', 'real time', 'dashboard',
@@ -29,7 +29,14 @@ export const en: Dictionary = {
     stocks: 'Danish shares', statistics: 'Statistics',
   },
 
+  links: {
+    title: 'Read more',
+    prices: 'Electricity prices today', municipalities: 'The 98 municipalities', transport: 'Live trains and buses',
+    ships: 'Live ships', about: 'About Danmark Monitor',
+  },
+
   shell: {
+    heading: 'Danmark Monitor: live map of Denmark with trains, ships, flights and weather',
     home: 'DanmarkMonitor – show overview',
     showOverview: 'Show overview',
     hideOverview: 'Hide overview',

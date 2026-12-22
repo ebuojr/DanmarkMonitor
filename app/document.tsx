@@ -5,9 +5,12 @@ import './glass.css'
 import './statistics.css'
 import './header.css'
 import './news.css'
+import './pages.css'
 import { LocaleProvider } from '@/components/LocaleProvider'
 import { MessageCard } from '@/components/MessageCard'
-import { dictionaries, homePath, type Locale } from '@/lib/i18n/locale'
+import { dictionaries, type Locale } from '@/lib/i18n/locale'
+import { routes, SITE_URL } from '@/lib/routes'
+import { pageMetadata, SITE_NAME } from '@/lib/seo'
 
 // Shared by the two root layouts, `(da)` and `(en)`. Each language has its own
 // so that both pages are prerendered with the right `<html lang>`.
@@ -21,47 +24,18 @@ export const siteViewport: Viewport = {
   themeColor: '#000000',
 }
 
-const OPEN_GRAPH_LOCALE: Record<Locale, string> = { da: 'da_DK', en: 'en_GB' }
-
-export function siteMetadata(locale: Locale): Metadata {
-  const { description, share, keywords } = dictionaries[locale].meta
-  const other = locale === 'da' ? 'en' : 'da'
-  return {
-    metadataBase: new URL('https://danmark-monitor.vercel.app'),
-    title: {
-      default: 'Danmark Monitor',
-      template: '%s — Danmark Monitor',
-    },
-    description,
-    keywords,
-    authors: [{ name: 'DanmarkMonitor' }],
-    creator: 'DanmarkMonitor',
-    openGraph: {
-      type: 'website',
-      locale: OPEN_GRAPH_LOCALE[locale],
-      alternateLocale: OPEN_GRAPH_LOCALE[other],
-      url: homePath[locale],
-      title: 'Danmark Monitor',
-      description: share,
-      siteName: 'Danmark Monitor',
-    },
-    twitter: {
-      card: 'summary',
-      title: 'Danmark Monitor',
-      description: share,
-    },
-  }
+// What every page shares. A missing page has nothing else, so an address, a
+// canonical link or permission to index belongs in `pageMetadata` instead.
+export const siteMetadata: Metadata = {
+  metadataBase: new URL(SITE_URL),
+  title: SITE_NAME,
+  authors: [{ name: 'DanmarkMonitor' }],
+  creator: 'DanmarkMonitor',
 }
 
-// Only for the home pages, so that a 404 page is neither indexed nor canonical.
 export function homeMetadata(locale: Locale): Metadata {
-  return {
-    robots: { index: true, follow: true },
-    alternates: {
-      canonical: homePath[locale],
-      languages: { ...homePath, 'x-default': homePath.da },
-    },
-  }
+  const { keywords, ...info } = dictionaries[locale].meta
+  return { ...pageMetadata('home', locale, info), keywords }
 }
 
 export function RootDocument({ locale, children }: { locale: Locale; children: React.ReactNode }) {
@@ -76,7 +50,7 @@ export function RootDocument({ locale, children }: { locale: Locale; children: R
 
 export function NotFound({ locale }: { locale: Locale }) {
   const { title, text, back } = dictionaries[locale].notFound
-  const home = homePath[locale]
+  const home = routes.home[locale]
   return (
     <MessageCard title={title} text={text}>
       <a href={home} className="inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4">{back}</a>
