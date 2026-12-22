@@ -1,10 +1,12 @@
+import type { Locale } from './i18n/locale'
+
 export const SHIP_TYPES = [
-  { type: 'passenger', label: 'Passager og færge', color: '#c084fc' },
-  { type: 'cargo', label: 'Fragt', color: '#34d399' },
-  { type: 'tanker', label: 'Tankskib', color: '#fb923c' },
-  { type: 'fishing', label: 'Fiskeri', color: '#facc15' },
-  { type: 'service', label: 'Slæb, lods og redning', color: '#38bdf8' },
-  { type: 'other', label: 'Andre skibe', color: '#cbd5e1' },
+  { type: 'passenger', color: '#c084fc' },
+  { type: 'cargo', color: '#34d399' },
+  { type: 'tanker', color: '#fb923c' },
+  { type: 'fishing', color: '#facc15' },
+  { type: 'service', color: '#38bdf8' },
+  { type: 'other', color: '#cbd5e1' },
 ] as const
 export type ShipType = typeof SHIP_TYPES[number]['type']
 export const shipType = (type: string) => SHIP_TYPES.find(t => t.type === type) ?? SHIP_TYPES[SHIP_TYPES.length - 1]
@@ -79,6 +81,11 @@ export function replayMoment(date: string, now: number) {
   return Date.parse(date + 'T00:00:00Z') + now % 86_400_000
 }
 
-export function knotsLabel(knots: number) {
-  return knots < 0.7 ? 'Ligger stille' : knots.toLocaleString('da-DK', { maximumFractionDigits: 1, minimumFractionDigits: 1 }) + ' knob'
+/** Ships without a name are numbered in Danish when they are read. */
+export const shipName = (name: string, locale: Locale = 'da') => locale === 'en' ? name.replace(/^Skib (?=\d+$)/, 'Ship ') : name
+
+export function knotsLabel(knots: number, locale: Locale = 'da') {
+  const english = locale === 'en'
+  if (knots < 0.7) return english ? 'Not moving' : 'Ligger stille'
+  return knots.toLocaleString(english ? 'en-GB' : 'da-DK', { maximumFractionDigits: 1, minimumFractionDigits: 1 }) + (english ? ' knots' : ' knob')
 }

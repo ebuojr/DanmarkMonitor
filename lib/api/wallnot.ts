@@ -1,6 +1,7 @@
 import { NEWS_TOPICS, type Article, type NewsData, type NewsTopic } from '@/lib/types/news'
 import { danishInstant } from '@/lib/api/copenhagen'
 import { cacheFeed } from '@/lib/api/feed-cache'
+import { decodeEntities } from '@/lib/api/entities'
 
 const WALLNOT_URL = 'https://wallnot.dk/?category='
 const DR_FEEDS = 'https://www.dr.dk/nyheder/service/feeds/'
@@ -17,17 +18,8 @@ const DANISH_MONTHS: Record<string, number> = {
   juli: 7, august: 8, september: 9, oktober: 10, november: 11, december: 12,
 }
 
-const ENTITIES: Record<string, string> = {
-  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ',
-  aelig: 'æ', oslash: 'ø', aring: 'å', AElig: 'Æ', Oslash: 'Ø', Aring: 'Å',
-}
-
 function decode(text: string): string {
-  return text.replace(/&(#x[\da-f]+|#\d+|[a-z]+);/gi, (whole, entity: string) => {
-    if (!entity.startsWith('#')) return Object.hasOwn(ENTITIES, entity) ? ENTITIES[entity] : whole
-    const code = /^#x/i.test(entity) ? parseInt(entity.slice(2), 16) : Number(entity.slice(1))
-    return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole
-  }).trim()
+  return decodeEntities(text).trim()
 }
 
 function articleLink(raw: string): string | null {
@@ -134,7 +126,7 @@ const fetchTeasers = cacheFeed(600, async () => {
 })
 
 async function fetchTopics() {
-  const pages = await Promise.allSettled(NEWS_TOPICS.map(({ id }) =>
+  const pages = await Promise.allSettled(NEWS_TOPICS.map(id =>
     headlines(WALLNOT_URL + id, (html, now) => parseWallnot(html, now, id), 9000)))
   const articles = new Map<string, Article>()
   for (const page of pages) {

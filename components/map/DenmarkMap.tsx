@@ -33,7 +33,9 @@ import { observeViewport } from '@/lib/map/viewport'
 import type { CityWeather } from '@/lib/hooks/useCityWeather'
 import { CollapseChevron } from '@/components/map/CollapseChevron'
 import { createSourceAnimator, type SourceAnimator } from '@/lib/map/animateSource'
-import { getBaseStyle, MAP_FONT, type MapStyle } from '@/lib/map/baseStyles'
+import { getBaseStyle, MAP_FONT, PLACE_NAME, type MapStyle } from '@/lib/map/baseStyles'
+import { placeName, roadTitle, siteName, sourceTime } from '@/lib/i18n/source'
+import { useDanishSource, useLocale, useText } from '@/components/LocaleProvider'
 
 export type { MapStyle } from '@/lib/map/baseStyles'
 import type { JourneyStop, VehicleType } from '@/lib/types/transport'
@@ -152,6 +154,9 @@ export const DenmarkMap = forwardRef<DenmarkMapHandle, Props>(function DenmarkMa
   onVehicleTypeToggle, onRoadCategoryToggle,
   cities, selectedCity, onCitySelect, onDeselect,
 }, ref) {
+  const locale = useLocale()
+  const danish = useDanishSource()
+  const { map: t, roads, roadCategories: roadCategoryNames, shell, inDanish } = useText()
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<maplibregl.Map | null>(null)
   const frameRef = useRef<HTMLDivElement>(null)
@@ -192,6 +197,8 @@ export const DenmarkMap = forwardRef<DenmarkMapHandle, Props>(function DenmarkMa
   const roadFeature = popupInfo?.kind === 'road'
     ? selectedIncident(roadTrafficData?.data?.features, popupInfo) : undefined
   const incident = roadFeature?.properties
+  const title = incident && roadTitle(incident.title, locale)
+  const [begins, ends] = [incident?.beginPeriod, incident?.endPeriod].map(time => time ? sourceTime(time, locale) : null)
   const { data: journeyData, isLoading: journeyLoading } = useJourney(selected?.kind === 'vehicle' ? selected.jid : null)
   const flights = useFlightTracking(activeLayers.has('flights'))
   const flightsData = flights.live
@@ -566,7 +573,7 @@ export const DenmarkMap = forwardRef<DenmarkMapHandle, Props>(function DenmarkMa
 
     ;(async () => {
     const initialStyle = mapStyleRef.current
-    const style = await getBaseStyle(initialStyle)
+    const style = await getBaseStyle(initialStyle, locale)
     if (cancelled || !containerRef.current || !frameRef.current || mapRef.current) return
     appliedStyleRef.current = initialStyle
 
@@ -580,7 +587,7 @@ export const DenmarkMap = forwardRef<DenmarkMapHandle, Props>(function DenmarkMa
       renderWorldCopies: false,
       maxZoom: 16,
       attributionControl: false,
-      locale: { 'AttributionControl.ToggleAttribution': 'Vis kortkilder', 'Map.Title': 'Danmarkskort' },
+      locale: { 'AttributionControl.ToggleAttribution': t.showSources, 'Map.Title': t.title },
     })
 
     viewportRef.current = observeViewport(map, frameRef.current)
@@ -720,7 +727,7 @@ export const DenmarkMap = forwardRef<DenmarkMapHandle, Props>(function DenmarkMa
       mapRef.current?.remove()
       mapRef.current = null
     }
-  }, [])
+  }, [locale, t])
 
   // ── Switch base style ──────────────────────────────────────────────────────
   // map.setStyle replaces everything, so after the new style loads the data
@@ -732,7 +739,7 @@ export const DenmarkMap = forwardRef<DenmarkMapHandle, Props>(function DenmarkMa
     appliedStyleRef.current = mapStyle
     let cancelled = false
     ;(async () => {
-      const style = await getBaseStyle(mapStyle)
+      const style = await getBaseStyle(mapStyle, locale)
       if (cancelled || mapRef.current !== map) return
       // diff: false is load-bearing. With diffing (the default), a
       // successful diff between two similar styles applies the delta —
@@ -746,7 +753,7 @@ export const DenmarkMap = forwardRef<DenmarkMapHandle, Props>(function DenmarkMa
       })
     })()
     return () => { cancelled = true }
-  }, [mapReady, mapStyle])
+  }, [mapReady, mapStyle, locale])
 
   useEffect(() => {
     const stop = selected?.kind === 'vehicle' ? selected.stop : null
@@ -1096,15 +1103,17 @@ export const DenmarkMap = forwardRef<DenmarkMapHandle, Props>(function DenmarkMa
       const names = national ? [...excluded, 'Malmö', 'Flensburg', 'Flensborg'] : excluded
       for (const { id, filter } of placeFilters.current) {
         if (!mapReady.getLayer(id)) continue
+        // The English page can show another name than the one in the data.
+        const shown = locale === 'da' ? [] : [['!', ['in', PLACE_NAME[locale], ['literal', names.map(name => placeName(name, locale))]]]]
         mapReady.setFilter(id, labelledCities
-          ? ['all', filter ?? true, ['!', ['in', ['get', 'name'], ['literal', names]]]]
+          ? ['all', filter ?? true, ['!', ['in', ['get', 'name'], ['literal', names]]], ...shown]
           : filter ?? null)
       }
     }
     sync()
     mapReady.on('zoomend', sync)
     return () => { mapReady.off('zoomend', sync) }
-  }, [labelledCities, mapReady, styleEpoch])
+  }, [labelledCities, mapReady, styleEpoch, locale])
 
   // ── Sync data layer visibility ─────────────────────────────────────────────
   useEffect(() => {
@@ -1183,8 +1192,6 @@ export const DenmarkMap = forwardRef<DenmarkMapHandle, Props>(function DenmarkMa
   }, [activeLayers, selected, popupInfo, vehicleTypes, roadCategories, incident, sea.live, sea.moment])
 
 
-  const ROAD_LABEL: Record<string, string> = Object.fromEntries(ROAD_CATEGORIES.map(({ category, label }) => [category, label]))
-
   const notices: string[] = []
   const hasAlert = Boolean(
     (activeLayers.has('roadtraffic') && (road.error || roadTrafficData?.data?.partial)) ||
@@ -1192,21 +1199,21 @@ export const DenmarkMap = forwardRef<DenmarkMapHandle, Props>(function DenmarkMa
     (activeLayers.has('transport') && (transport.error || vehicleData?.data?.partial))
   )
   if (activeLayers.has('transport')) {
-    if (transport.error) notices.push('Tog og busser utilgængelige')
-    else if (!vehicleData) notices.push('Henter tog og busser…')
-    else if (vehicleData.data?.partial) notices.push('Tog og busser · Ufuldstændige data')
-    else notices.push(vehicleData.data?.capped ? 'Udvalg af beregnede tog- og buspositioner' : 'Beregnede tog- og buspositioner')
+    if (transport.error) notices.push(t.transitUnavailable)
+    else if (!vehicleData) notices.push(t.transitLoading)
+    else if (vehicleData.data?.partial) notices.push(t.transitPartial)
+    else notices.push(vehicleData.data?.capped ? t.transitCapped : t.transitEstimated)
   }
   if (activeLayers.has('flights') && (flights.error || !flightsData)) {
-    notices.push(flights.error ? 'Flydata utilgængelige' : 'Henter fly…')
+    notices.push(flights.error ? t.flightsUnavailable : t.flightsLoading)
   }
   if (activeLayers.has('roadtraffic')) {
-    if (road.error) notices.push('Vejdata utilgængelige')
-    else if (roadTrafficData?.data?.partial) notices.push('Ufuldstændige vejdata')
+    if (road.error) notices.push(t.roadsUnavailable)
+    else if (roadTrafficData?.data?.partial) notices.push(t.roadsPartial)
   }
   // A recording must never pass for live traffic, whatever else is open.
-  if (sea.moment) notices.push('Skibe er en optagelse fra ' + dateLabel(sea.moment))
-  else if (sea.error) notices.push('Skibsdata utilgængelige')
+  if (sea.moment) notices.push(t.shipsRecorded(dateLabel(sea.moment, locale)))
+  else if (sea.error) notices.push(t.shipsUnavailable)
   const closePopup = () => { setPopupInfo(null); setSelected(null) }
 
   // The card can change height when a timetable or a journey finishes
@@ -1249,7 +1256,7 @@ export const DenmarkMap = forwardRef<DenmarkMapHandle, Props>(function DenmarkMa
       )}
       {!mapReady && (
         <div className="map-fallback" role="status">
-          {unavailable ? <>Kortet kunne ikke vises. <button onClick={() => location.reload()}>Prøv igen</button></> : 'Henter kort…'}
+          {unavailable ? <>{t.failed}<button onClick={() => location.reload()}>{t.retry}</button></> : shell.loadingMap}
         </div>
       )}
 
@@ -1324,15 +1331,15 @@ export const DenmarkMap = forwardRef<DenmarkMapHandle, Props>(function DenmarkMa
                   )}
                   <span className="text-[10px] font-semibold tracking-wider text-muted-foreground uppercase truncate">
                     {popupInfo.kind === 'turbine'
-                      ? 'Vindmøllepark'
+                      ? t.windFarm
                       : popupInfo.kind === 'solar'
-                        ? 'Solcellepark'
-                        : (ROAD_LABEL[popupInfo.category] ?? 'Trafikhændelse')}
+                        ? t.solarPark
+                        : ((roadCategoryNames as Record<string, string>)[popupInfo.category] ?? roads.incident)}
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
                   <CollapseChevron open={cardOpen} onToggle={() => setCardOpen((o) => !o)} />
-                  <button aria-label="Luk detaljer" onClick={closePopup} className="text-muted-foreground hover:text-foreground transition-colors">
+                  <button aria-label={t.closeDetails} onClick={closePopup} className="text-muted-foreground hover:text-foreground transition-colors">
                     <X size={13} />
                   </button>
                 </div>
@@ -1345,28 +1352,29 @@ export const DenmarkMap = forwardRef<DenmarkMapHandle, Props>(function DenmarkMa
             <CardContent className="px-3 py-2.5 flex flex-col gap-1.5 text-xs">
               {popupInfo.kind === 'turbine' ? (
                 <>
-                  <p className="text-sm font-semibold text-foreground">{popupInfo.name}</p>
-                  <p className="text-muted-foreground">{popupInfo.capacity_mw} MW &middot; {popupInfo.turbines} møller &middot; {popupInfo.year}</p>
+                  <p className="text-sm font-semibold text-foreground">{siteName(popupInfo.name, locale)}</p>
+                  <p className="text-muted-foreground">{popupInfo.capacity_mw} MW &middot; {t.turbines(popupInfo.turbines)} &middot; {popupInfo.year}</p>
                 </>
               ) : popupInfo.kind === 'solar' ? (
                 <>
-                  <p className="text-sm font-semibold text-foreground">{popupInfo.name}</p>
+                  <p className="text-sm font-semibold text-foreground">{siteName(popupInfo.name, locale)}</p>
                   <p className="text-muted-foreground">{popupInfo.capacity_mw} MW{popupInfo.year ? ` · ${popupInfo.year}` : ''}</p>
                 </>
               ) : incident && (
                 <>
-                  <p className="text-sm font-semibold text-foreground">{roadLocation(incident)}</p>
-                  {incident.title && <p className="text-muted-foreground">{incident.title}</p>}
-                  {incident.direction && <p className="text-muted-foreground">→ {incident.direction}</p>}
-                  {(incident.beginPeriod || incident.endPeriod) && (
+                  <p className="text-sm font-semibold text-foreground" lang={danish}>{roadLocation(incident, locale)}</p>
+                  {incident.title && <p className="text-muted-foreground" lang={title?.lang}>{title?.text}</p>}
+                  {incident.direction && <p className="text-muted-foreground" lang={danish}>→ {incident.direction}</p>}
+                  {(begins || ends) && (
                     <div className="pt-1.5 border-t border-border/40 flex flex-col gap-1">
-                      {incident.beginPeriod && <p className="text-muted-foreground">Fra: {incident.beginPeriod}</p>}
-                      {incident.endPeriod && <p className="text-muted-foreground">Til: {incident.endPeriod}</p>}
+                      {begins && <p className="text-muted-foreground">{roads.from}<span lang={begins.lang}>{begins.text}</span></p>}
+                      {ends && <p className="text-muted-foreground">{roads.to}<span lang={ends.lang}>{ends.text}</span></p>}
                     </div>
                   )}
                   {incident.description && (
-                    <p className="pt-1.5 border-t border-border/40 text-muted-foreground leading-relaxed">{stripHtml(incident.description).replace(roadLocation(incident), '').trim()}</p>
+                    <p className="pt-1.5 border-t border-border/40 text-muted-foreground leading-relaxed" lang={danish}>{stripHtml(incident.description).replace(roadLocation(incident), '').trim()}</p>
                   )}
+                  {danish && <p className="source">{inDanish}</p>}
                 </>
               )}
             </CardContent>

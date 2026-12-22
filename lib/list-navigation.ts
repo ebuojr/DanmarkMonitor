@@ -22,23 +22,25 @@ function matchesQuery(query: string) {
   }
 }
 
-export function vehicleResults(vehicles: Vehicle[], { query, type, limit }: { query: string; type: string; limit: number }) {
+/** `aliases` adds the names that the English page shows, so both can be found. */
+export function vehicleResults(vehicles: Vehicle[], { query, type, limit }: { query: string; type: string; limit: number },
+  aliases: (name: string) => string = name => name) {
   const matches = matchesQuery(query)
   const filtered = vehicles.filter(v =>
-    v.jid?.trim() && validPosition(v.lon, v.lat) && (!type || v.type === type) && matches(v.name + ' ' + v.destination))
+    v.jid?.trim() && validPosition(v.lon, v.lat) && (!type || v.type === type) && matches([v.name, aliases(v.name), v.destination, aliases(v.destination)].join(' ')))
   const targets = filtered.slice(0, limit).map(({ jid, lon, lat, name, type, destination }): VehicleTarget =>
     ({ kind: 'vehicle', jid, lon, lat, name, type, destination }))
   return { targets, total: filtered.length }
 }
 
-export function energySites(kind: EnergyTarget['kind'], features: Feature[], query: string) {
+export function energySites(kind: EnergyTarget['kind'], features: Feature[], query: string, aliases: (name: string) => string = name => name) {
   const matches = matchesQuery(query)
   const sites: EnergyTarget[] = []
   for (const { geometry, properties } of features) {
     if (geometry?.type !== 'Point' || !properties) continue
     const [lon, lat] = geometry.coordinates
     const { name, capacity_mw, year, turbines } = properties
-    if (!validPosition(lon, lat) || typeof name !== 'string' || !name.trim() || !matches(name) ||
+    if (!validPosition(lon, lat) || typeof name !== 'string' || !name.trim() || !matches(name + ' ' + aliases(name)) ||
         !Number.isFinite(capacity_mw) || capacity_mw < 0) continue
     if (kind === 'solar') {
       sites.push({ kind, lon, lat, props: { name, capacity_mw, year: Number.isInteger(year) ? year : null } })

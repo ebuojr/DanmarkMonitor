@@ -1,84 +1,79 @@
 import areas from '@/lib/data/municipalities.json'
 import { formatNumber } from '@/lib/display'
+import { dictionaries, type Locale } from '@/lib/i18n/locale'
+import { placeName } from '@/lib/i18n/source'
 import { ENVIRONMENT, type Statistic, type StatSelection, type StatTable } from '@/lib/types/statistics'
 
 export const municipalities = areas
 export const country = '000'
 export const national: StatSelection = { code: country, metric: 'population' }
-export const areaName = (code: string) => municipalities.find(area => area.code === code)?.name ?? 'Hele landet'
+export function areaName(code: string, locale: Locale = 'da') {
+  const area = municipalities.find(area => area.code === code)
+  return area ? placeName(area.name, locale) : dictionaries[locale].statistics.country
+}
 
+// The label, unit and explanation of each metric are in the dictionaries.
 interface Definition {
-  label: string
+  /** Search words in Danish and English. */
   keywords: string
+  english: string
   table: StatTable
-  explanation: string
   cuts: number[]
-  unit: string
   decimals: number
   year: number
 }
 export const metrics: Record<Statistic, Definition> = {
   population: {
-    label: 'Indbyggere', keywords: 'befolkning folketal befolkningstal population',
-    table: 'FOLK1AM', explanation: 'Antal personer med bopæl i området den første dag i måneden.',
-    cuts: [30000, 40000, 55000, 75000], unit: '', decimals: 0, year: 12,
+    keywords: 'befolkning folketal befolkningstal population', english: 'people inhabitants residents',
+    table: 'FOLK1AM', cuts: [30000, 40000, 55000, 75000], decimals: 0, year: 12,
   },
   growth: {
-    label: 'Befolkningsvækst', keywords: 'vækst tilvækst udvikling ændring growth',
-    table: 'FOLK1AM', explanation: 'Ændring i indbyggertallet i procent i forhold til samme dato året før.',
-    cuts: [-1, -0.25, 0.25, 1], unit: ' %', decimals: 2, year: 12,
+    keywords: 'vækst tilvækst udvikling ændring growth', english: 'increase change',
+    table: 'FOLK1AM', cuts: [-1, -0.25, 0.25, 1], decimals: 2, year: 12,
   },
   unemployment: {
-    label: 'Ledighed', keywords: 'ledige arbejdsløshed arbejdsstyrke job unemployment',
-    table: 'AUP01', explanation: 'Fuldtidsledige i procent af arbejdsstyrken. Foreløbige månedstal, uden sæsonkorrektion.',
-    cuts: [2.1, 2.4, 2.7, 3], unit: ' %', decimals: 1, year: 12,
+    keywords: 'ledige arbejdsløshed arbejdsstyrke job unemployment', english: 'unemployed jobless jobs labour labor',
+    table: 'AUP01', cuts: [2.1, 2.4, 2.7, 3], decimals: 1, year: 12,
   },
   income: {
-    label: 'Disponibel indkomst', keywords: 'indtægt økonomi penge kroner kr income',
-    table: 'INDKP101', explanation: 'Gennemsnitlig disponibel årsindkomst pr. person på 15 år og derover, i løbende priser.',
-    cuts: [265000, 280000, 295000, 320000], unit: ' kr.', decimals: 0, year: 1,
+    keywords: 'indtægt økonomi penge kroner kr income', english: 'earnings wages salary money dkk',
+    table: 'INDKP101', cuts: [265000, 280000, 295000, 320000], decimals: 0, year: 1,
   },
   births: {
-    label: 'Levendefødte', keywords: 'fødte fødsler fødsel børn nyfødte births',
-    table: 'BEV22', explanation: 'Levendefødte i fire kvartaler i alt. Beregnet ud fra foreløbige kvartalstal.',
-    cuts: [250, 350, 500, 700], unit: '', decimals: 0, year: 4,
+    keywords: 'fødte fødsler fødsel børn nyfødte births', english: 'born babies newborn',
+    table: 'BEV22', cuts: [250, 350, 500, 700], decimals: 0, year: 4,
   },
   deaths: {
-    label: 'Døde', keywords: 'dødsfald dødelighed deaths',
-    table: 'BEV22', explanation: 'Dødsfald i fire kvartaler i alt. Beregnet ud fra foreløbige kvartalstal.',
-    cuts: [325, 475, 575, 825], unit: '', decimals: 0, year: 4,
+    keywords: 'dødsfald dødelighed deaths', english: 'died mortality',
+    table: 'BEV22', cuts: [325, 475, 575, 825], decimals: 0, year: 4,
   },
   moves: {
-    label: 'Tilflytninger', keywords: 'flytninger tilflyttere tilflyttede flytter flyttet moves',
-    table: 'BEV22', explanation: 'Flytninger til området fra en anden dansk kommune, samlet over fire kvartaler. Foreløbige tal.',
-    cuts: [1600, 2100, 2750, 4100], unit: '', decimals: 0, year: 4,
+    keywords: 'flytninger tilflyttere tilflyttede flytter flyttet moves', english: 'moving moved relocation newcomers migration',
+    table: 'BEV22', cuts: [1600, 2100, 2750, 4100], decimals: 0, year: 4,
   },
   forest: {
-    label: 'Skovareal', keywords: 'skov skove træer skovdække areal natur miljø klima forest',
-    table: 'AREALDK2', explanation: 'Skov i procent af det samlede areal. Landstallet omfatter også ikke-matrikuleret areal. Kun kortlagte år vises.',
-    cuts: [8, 11, 14, 19], unit: ' %', decimals: 1, year: 1,
+    keywords: 'skov skove træer skovdække areal natur miljø klima forest', english: 'forests woods woodland trees area nature environment climate',
+    table: 'AREALDK2', cuts: [8, 11, 14, 19], decimals: 1, year: 1,
   },
   nature: {
-    label: 'Lysåben natur', keywords: 'natur miljø klima enge hede vådområder moser klitter biodiversity',
-    table: 'AREALDK2', explanation: 'Andel af arealet med tør og våd lysåben natur, fx heder og enge. Summen af F1 og F2 kan være påvirket af afrunding. Kun kortlagte år vises.',
-    cuts: [5, 6, 8, 11], unit: ' %', decimals: 1, year: 1,
+    keywords: 'natur miljø klima enge hede vådområder moser klitter biodiversity', english: 'heath heaths meadows wetlands bogs dunes environment climate',
+    table: 'AREALDK2', cuts: [5, 6, 8, 11], decimals: 1, year: 1,
   },
   electric: {
-    label: 'Andel elbiler', keywords: 'elbiler elbil biler el personbiler transport klima miljø ev electric',
-    table: 'BIL54', explanation: 'Eldrevne personbiler i procent af alle personbiler i husholdninger og erhverv ved månedens udgang. Pluginhybrider tæller ikke som elbiler.',
-    cuts: [20, 23, 26, 30], unit: ' %', decimals: 1, year: 12,
+    keywords: 'elbiler elbil biler el personbiler transport klima miljø ev electric', english: 'cars evs vehicles transport environment climate',
+    table: 'BIL54', cuts: [20, 23, 26, 30], decimals: 1, year: 12,
   },
   groundwater: {
-    label: 'Grundvand', keywords: 'vand indvinding vandværk miljø klima grundvand drikkevand water',
-    table: 'VANDIND', explanation: 'Grundvand indvundet af almene vandværker i området, i millioner kubikmeter. De to seneste år er foreløbige. Grå kommuner mangler tal.',
-    cuts: [1.8, 2.6, 3.6, 6], unit: ' mio. m³', decimals: 1, year: 1,
+    keywords: 'vand indvinding vandværk miljø klima grundvand drikkevand water', english: 'waterworks abstraction drinking environment climate',
+    table: 'VANDIND', cuts: [1.8, 2.6, 3.6, 6], decimals: 1, year: 1,
   },
 }
 export const metricIds = Object.keys(metrics) as Statistic[]
 export const isEnvironment = (metric: Statistic) => ENVIRONMENT.some(item => item === metric)
 export function isEmissionsQuery(text: string) {
-  const phrase = normalize(text.replaceAll('₂', '2')).replace(/ (i )?danmark$/, '')
-  return /^(co2e?( ?udledning(er)?)?|udledning(er)?( af (co2e?|drivhusgasser))?|drivhusgas(ser|udledning(er)?)?|emission(s|er)?|tema9007|klima( og miljoe)?)$/.test(phrase)
+  const phrase = normalize(text.replaceAll('₂', '2')).replace(/ (i )?danmark$| (in )?denmark$/, '')
+  return /^(co2e?( ?udledning(er)?)?|udledning(er)?( af (co2e?|drivhusgasser))?|drivhusgas(ser|udledning(er)?)?|emission(s|er)?|tema9007|klima( og miljoe)?)$/.test(phrase) ||
+    /^((co2e?|carbon|carbon dioxide|greenhouse gas(es)?) emissions?|emissions? of (co2e?|greenhouse gases)|greenhouse gas(es)?|climate( and environment)?)$/.test(phrase)
 }
 const sequential = ['#263d72', '#2058b4', '#237bea', '#38b2f3', '#98eadd']
 const green = ['#184449', '#12715e', '#1ba578', '#70d799', '#d2f3a5']
@@ -114,23 +109,27 @@ export function statHeight(domain: [number, number] | null, value: number | null
   return 0.03 + 0.97 * share
 }
 
-export function statNumber(metric: Statistic, value: number | null | undefined) {
+export function statNumber(metric: Statistic, value: number | null | undefined, locale: Locale = 'da') {
   if (value == null) return '–'
-  const { unit, decimals } = metrics[metric]
-  return (value > 0 && metric === 'growth' ? '+' : '') + formatNumber(value, decimals) + unit
+  return (value > 0 && metric === 'growth' ? '+' : '') +
+    formatNumber(value, metrics[metric].decimals, locale) + dictionaries[locale].metrics[metric].unit
 }
 
-const months = ['jan.', 'feb.', 'mar.', 'apr.', 'maj', 'jun.', 'jul.', 'aug.', 'sep.', 'okt.', 'nov.', 'dec.']
-export function periodLabel(metric: Statistic, period: string, short = false) {
+const MONTHS = {
+  da: ['jan.', 'feb.', 'mar.', 'apr.', 'maj', 'jun.', 'jul.', 'aug.', 'sep.', 'okt.', 'nov.', 'dec.'],
+  en: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
+}
+export function periodLabel(metric: Statistic, period: string, short = false, locale: Locale = 'da') {
+  const months = MONTHS[locale]
   const year = Number(period.slice(0, 4))
   const n = Number(period.slice(5))
   if (period[4] === 'K') {
-    if (short) return 'K' + n + ' ' + year
+    if (short) return (locale === 'en' ? 'Q' : 'K') + n + ' ' + year
     const start = (n % 4) * 3
     return months[start] + ' ' + (n === 4 ? year : year - 1) + ' – ' + months[n * 3 - 1] + ' ' + year
   }
   if (period[4] === 'M') {
-    const prefix = !short && (metric === 'population' || metric === 'growth') ? '1. ' : ''
+    const prefix = !short && (metric === 'population' || metric === 'growth') ? (locale === 'en' ? '1 ' : '1. ') : ''
     return prefix + months[n - 1] + ' ' + year
   }
   return period
@@ -148,8 +147,16 @@ const searchAreas = municipalities.map(({ code, name }) => {
   return { code, exact, aliases, text: aliases.join(' ') }
 })
 const searchMetrics = metricIds.map(metric => {
-  const { label, keywords, table } = metrics[metric]
-  return { metric, text: normalize([label, keywords, table].join(' ')) }
+  const { keywords, english, table } = metrics[metric]
+  const text = normalize([dictionaries.da.metrics[metric].label, keywords, table].join(' '))
+  const other = normalize([dictionaries.en.metrics[metric].label, english].join(' '))
+  return {
+    metric,
+    /** English words must match from their start, so short Danish ones stay precise. */
+    has: (term: string) => text.includes(term) || (' ' + other).includes(' ' + term),
+    leads: (query: string) => text.startsWith(query) || other.startsWith(query),
+    keywords: normalize(keywords + ' ' + english).split(' '),
+  }
 })
 
 // The global search and the panel accept a name, code, indicator or a pair
@@ -157,20 +164,21 @@ const searchMetrics = metricIds.map(metric => {
 export function statisticResults(input: string, current: Statistic = 'population', limit = 8): StatSelection[] {
   const q = normalize(input)
   if (!q) return []
-  if (['miljoe', 'miljo', 'klima', 'klima og miljoe', 'environment', 'climate'].includes(q)) {
+  if (['miljoe', 'miljo', 'klima', 'klima og miljoe', 'environment', 'climate', 'climate and environment'].includes(q)) {
     return ENVIRONMENT.slice(0, limit).map(metric => ({ code: country, metric }))
   }
   if (['danmark', 'statistik', 'danmarks statistik', 'danmark statistik', 'statistics denmark', 'danmark i tal',
-    'kommuner', 'statbank', 'dst', 'noegletal', 'tal'].includes(q)) {
+    'kommuner', 'statbank', 'dst', 'noegletal', 'tal', 'denmark', 'statistics', 'danish statistics', 'denmark in figures',
+    'municipalities', 'key figures', 'figures'].includes(q)) {
     return metricIds.slice(0, limit).map(metric => ({ code: country, metric }))
   }
-  const terms = q.split(' ').filter(t => t !== 'kommune' && t !== 'kommuner')
+  const words = q.split(' ').filter(t => !['kommune', 'kommuner', 'municipality', 'municipalities'].includes(t))
+  // "unemployment in Kolding". Alone, "in" is the start of a longer word.
+  const terms = words.length > 1 ? words.filter(t => !['in', 'of', 'the'].includes(t)) : words
   if (!terms.length) return []
   const hits: { result: StatSelection; score: number }[] = []
-  for (const { metric, text } of searchMetrics) {
-    if (terms.every(term => text.includes(term))) {
-      hits.push({ result: { code: country, metric }, score: text.startsWith(q) ? 5 : 2 })
-    }
+  for (const { metric, has, leads } of searchMetrics) {
+    if (terms.every(has)) hits.push({ result: { code: country, metric }, score: leads(q) ? 5 : 2 })
   }
   const query = ' ' + terms.join(' ') + ' '
   for (const area of searchAreas) {
@@ -180,9 +188,8 @@ export function statisticResults(input: string, current: Statistic = 'population
     const other = alias ? query.replace(' ' + alias + ' ', ' ').trim().split(' ').filter(Boolean)
       : terms.filter(term => !area.text.includes(term))
     if (other.length === terms.length) continue
-    const matches = other.length ? searchMetrics.filter(m => other.every(t => m.text.includes(t))) : [{ metric: current }]
-    for (const { metric } of matches) {
-      const keywords = normalize(metrics[metric].keywords).split(' ')
+    const matches = other.length ? searchMetrics.filter(m => other.every(m.has)) : [{ metric: current, keywords: [] as string[] }]
+    for (const { metric, keywords } of matches) {
       const bonus = other.length && other.every(t => keywords.includes(t)) ? 1 : 0
       hits.push({ result: { metric, code: area.code }, score: (alias ? 6 : area.exact.startsWith(q) ? 4 : 1) + bonus })
     }

@@ -96,3 +96,7 @@
   .news-reader h2 { font-size: 22px; line-height: 28px; }
   .news-reader > nav { padding-block: 0 6px; }
 }
+@media (max-width: 371px) {
+  /* The English header also says that the news is in Danish. */
+  :lang(en) .news-reader > header > span { font-size: 12px; }
+}

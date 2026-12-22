@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import type { GeoJSON } from 'geojson'
 import type { RoadFeature } from '@/lib/types/roadtraffic'
 import { cacheFeed } from '@/lib/api/feed-cache'
+import { decodeEntities } from '@/lib/api/entities'
 
 const ENDPOINTS: { category: string; url: string }[] = [
   { category: 'roadblocks',                  url: 'https://storage.googleapis.com/trafikkort-data/geojson/25832/current-roadblocks.point.json' },
@@ -68,7 +69,7 @@ async function fetchCategory(category: string, url: string) {
       invalid++
       continue
     }
-    const text = (value: unknown) => typeof value === 'string' ? value : ''
+    const text = (value: unknown) => typeof value === 'string' ? decodeEntities(value) : ''
     const featureId = text(p.featureId) || String(feature.id ?? `${east},${north},${text(p.header)},${text(p.beginPeriod)}`)
     features.push({
       geometry: { type: 'Point', coordinates: [lon, lat] },

@@ -5,7 +5,7 @@ import dynamic from 'next/dynamic'
 import { Drawer } from '@base-ui/react/drawer'
 import { Popover } from '@base-ui/react/popover'
 import { Search, PanelLeftClose, PanelLeftOpen, Layers, Plus, Minus, Scan, RotateCw, X, Newspaper, ChevronDown, ArrowLeft, ChevronRight, List } from 'lucide-react'
-import { Sidebar, PocketSummary, pages, type Page } from './Sidebar'
+import { Sidebar, PocketSummary, type Page } from './Sidebar'
 import { FeedStatus } from './FeedStatus'
 import { Logo } from './Logo'
 import type { LayerType, MapStyle, DenmarkMapHandle, FocusTarget } from '@/components/map/DenmarkMap'
@@ -25,11 +25,16 @@ import { MapStyleToggle } from '@/components/map/MapStyleToggle'
 import { NewsReader } from '@/components/news/NewsReader'
 import { SearchModal } from '@/components/search/SearchModal'
 import type { SearchResult } from '@/components/search/useSearchIndex'
+import { LanguageLink } from '@/components/LanguageLink'
+import { useLocale, useText } from '@/components/LocaleProvider'
 
 const DenmarkMap = dynamic(() => import('@/components/map/DenmarkMap').then(m => m.DenmarkMap), {
   ssr: false,
-  loading: () => <div className="map-fallback" role="status">Henter kort…</div>,
+  loading: () => <MapLoading/>,
 })
+function MapLoading() {
+  return <div className="map-fallback" role="status">{useText().shell.loadingMap}</div>
+}
 
 const defaultLayers = new Set<LayerType>(['weather'])
 const noLayers = new Set<LayerType>()
@@ -55,6 +60,8 @@ function toggle<T>(set: Dispatch<SetStateAction<Set<T>>>, item: T) {
 }
 
 export function CommandCenter() {
+  const locale = useLocale()
+  const { shell: t, pages, metrics } = useText()
   useVisibleViewport()
   const compact = useSyncExternalStore(subscribeLayout, () => window.matchMedia(smallScreen).matches, () => false)
   const [activeLayers, setLayers] = useLocalStorageState('danmark-monitor.active-layers.v2', defaultLayers, layerCodec)
@@ -198,7 +205,7 @@ export function CommandCenter() {
     else if (result.target) {
       if (inStatistics) setPage('overview')
       if (result.group === 'cities') {
-        setCity(result.primary)
+        setCity(result.id)
         enable('weather')
       }
       focus(result.target)
@@ -239,12 +246,12 @@ export function CommandCenter() {
       {/* Floating pieces on desktop, a single search bar on phones and tablets. */}
       <div className="topbar">
       <header className="mast">
-        <button className="wordmark" onClick={() => { map.current?.home(); navigate('overview') }} aria-label="DanmarkMonitor – vis overblik">
+        <button className="wordmark" onClick={() => { map.current?.home(); navigate('overview') }} aria-label={t.home}>
           <Logo/><span>Danmark Monitor</span>
         </button>
         <FeedStatus place={place} cityWeather={cityWeather} />
         {!compact && (
-          <button className="icon-btn" aria-expanded={!collapsed} aria-label={collapsed ? 'Vis overblik' : 'Skjul overblik'}
+          <button className="icon-btn" aria-expanded={!collapsed} aria-label={collapsed ? t.showOverview : t.hideOverview}
             onClick={() => { clearFocus(); setCollapsed(!collapsed) }}>
             {collapsed ? <PanelLeftOpen size={19}/> : <PanelLeftClose size={19}/>}
           </button>
@@ -252,22 +259,23 @@ export function CommandCenter() {
       </header>
 
       <div className="map-actions">
-        <button className="search-launch glass" aria-label="Søg på kortet" onClick={() => setSearchOpen(true)}>
-          <Search size={19}/><span>{compact ? 'Søg i Danmark' : 'Søg by, kommune, tog, skib…'}</span><kbd>Ctrl K</kbd>
+        <button className="search-launch glass" aria-label={t.searchMap} onClick={() => setSearchOpen(true)}>
+          <Search size={19}/><span>{compact ? t.searchShort : t.searchLong}</span><kbd>Ctrl K</kbd>
         </button>
         <LocalClock />
         {!compact && <button className="style-launch glass" onClick={openNews} aria-haspopup="dialog">
-          <Newspaper size={19}/><span>Nyheder</span>
+          <Newspaper size={19}/><span>{t.news}</span>
         </button>}
+        {!compact && <LanguageLink variant="bar" className="style-launch language-link glass"/>}
         {compact ? <FilterMenu {...filters} inHeader/> : <Popover.Root>
-          <Popover.Trigger className="style-launch glass" aria-label="Vælg korttype" title="Korttype">
-            <Layers size={19} /><span>Korttype</span><ChevronDown size={15}/>
+          <Popover.Trigger className="style-launch glass" aria-label={t.chooseMapType} title={t.mapType}>
+            <Layers size={19} /><span>{t.mapType}</span><ChevronDown size={15}/>
           </Popover.Trigger>
           <Popover.Portal>
             <Popover.Positioner className="popover-position" sideOffset={10} align="end" collisionPadding={12}>
               <Popover.Popup className="style-menu glass">
-                <div className="menu-head"><Popover.Title>Korttype</Popover.Title>
-                  <Popover.Close className="icon-btn" aria-label="Luk korttype"><X size={17} /></Popover.Close>
+                <div className="menu-head"><Popover.Title>{t.mapType}</Popover.Title>
+                  <Popover.Close className="icon-btn" aria-label={t.closeMapType}><X size={17} /></Popover.Close>
                 </div>
                 <MapStyleToggle value={mapStyle} onChange={setStyle} />
               </Popover.Popup>
@@ -277,7 +285,7 @@ export function CommandCenter() {
       </div>
       </div>
 
-      {!compact && !collapsed && <aside className="desktop-panel glass" aria-label="Information">
+      {!compact && !collapsed && <aside className="desktop-panel glass" aria-label={t.information}>
         <Sidebar key={airportSearch} {...panel} />
       </aside>}
       <div className="map-dock">
@@ -312,8 +320,8 @@ export function CommandCenter() {
       {inStatistics && !sheet && (compact
         ? <div className="return-list stat-map-picker glass"><MetricPicker {...statistics}/></div>
         : <div className="stat-map-key glass">
-            <div><b>{statView.definition.label}</b><span><StatCaption view={statView}/></span></div>
-            {collapsed && <div><b>{areaName(statSelection.code)}</b><span>{statNumber(statSelection.metric, statView.value)}</span></div>}
+            <div><b>{metrics[statSelection.metric].label}</b><span><StatCaption view={statView}/></span></div>
+            {collapsed && <div><b>{areaName(statSelection.code, locale)}</b><span>{statNumber(statSelection.metric, statView.value, locale)}</span></div>}
             <StatKey metric={statSelection.metric}/>
             {columns && <ColumnNote view={statView}/>}
           </div>)}
@@ -324,7 +332,7 @@ export function CommandCenter() {
           setSheet(true)
         }}>
           <ArrowLeft size={16}/> {returnPage === 'flights'
-            ? activeTarget?.kind === 'point' && activeTarget.label ? 'Flytavle · ' + activeTarget.label : 'Tilbage til fly'
+            ? activeTarget?.kind === 'point' && activeTarget.label ? t.board(activeTarget.label) : t.backToFlights
             : pages[returnPage]}
         </button>
       )}
@@ -336,19 +344,19 @@ export function CommandCenter() {
 
       <div className="map-navigation">
         {inStatistics && <div className="zoom view-mode glass">
-          <button className="icon-btn" aria-pressed={columns} aria-label="3D-kort" title={columns ? 'Skift til fladt kort' : 'Skift til 3D-kort'}
+          <button className="icon-btn" aria-pressed={columns} aria-label={t.map3d} title={columns ? t.toFlat : t.to3d}
             onClick={() => setStatMode(columns ? '2d' : '3d')}><b>3D</b></button>
-          {columns && <button className="icon-btn" aria-label="Drej kortet" title="Drej kortet (eller træk med højre museknap)"
+          {columns && <button className="icon-btn" aria-label={t.rotate} title={t.rotateHint}
             onClick={() => map.current?.rotate()}><RotateCw size={18}/></button>}
         </div>}
-        <button className="glass icon-btn" aria-label="Vis hele Danmark" title="Vis hele Danmark" onClick={() => {
+        <button className="glass icon-btn" aria-label={t.wholeCountry} title={t.wholeCountry} onClick={() => {
           clearFocus()
           if (inStatistics) setStatSelection(prev => ({ ...prev, code: national.code }))
           map.current?.home()
         }}><Scan size={20}/></button>
         <div className="zoom zoom-steps glass">
-          <button className="icon-btn" aria-label="Zoom ind" onClick={() => map.current?.zoom(1)}><Plus size={19}/></button>
-          <button className="icon-btn" aria-label="Zoom ud" onClick={() => map.current?.zoom(-1)}><Minus size={19}/></button>
+          <button className="icon-btn" aria-label={t.zoomIn} onClick={() => map.current?.zoom(1)}><Plus size={19}/></button>
+          <button className="icon-btn" aria-label={t.zoomOut} onClick={() => map.current?.zoom(-1)}><Minus size={19}/></button>
         </div>
       </div>
       <NewsReader open={newsOpen} onOpenChange={open => {
@@ -361,6 +369,8 @@ export function CommandCenter() {
 }
 
 function LocalClock() {
+  const locale = useLocale()
+  const t = useText().shell
   const [time, setTime] = useState<number | undefined>(undefined)
   useEffect(() => {
     const update = () => setTime(Date.now())
@@ -368,7 +378,7 @@ function LocalClock() {
     const timer = setInterval(update, 10_000)
     return () => clearInterval(timer)
   }, [])
-  return <div className="local-clock glass" title="Dansk tid">
-    <span>{time && dateLabel(time)}</span><b>{timeLabel(time)}</b>
+  return <div className="local-clock glass" title={t.localTime}>
+    <span>{time && dateLabel(time, locale)}</span><b>{timeLabel(time)}</b>
   </div>
 }

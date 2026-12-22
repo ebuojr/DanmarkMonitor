@@ -1,5 +1,6 @@
 import type { Journey, JourneyStop, Vehicle, VehicleData, VehicleType } from '@/lib/types/transport'
 import { danishTime } from '@/lib/api/copenhagen'
+import { decodeEntities } from '@/lib/api/entities'
 
 // Rejseplanen's modern HAFAS mgate endpoint. Unlike the old livemap feed
 // (positional arrays, latin1, index-guessing) this returns typed UTF-8 JSON
@@ -309,20 +310,10 @@ interface HimSearchRes {
   msgL?: MgateHimMsg[]
 }
 
-const ENTITIES: Record<string, string> = {
-  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ',
-  aelig: 'æ', oslash: 'ø', aring: 'å', AElig: 'Æ', Oslash: 'Ø', Aring: 'Å',
-}
-
 // HIM mixes plain text with HTML line breaks and links. Keep only the
 // visible words, including link captions, and render them as ordinary text.
 function messageText(value?: string): string {
-  return (value ?? '')
-    .replace(/&(#x[\da-f]+|#\d+|[a-z]+);/gi, (whole, entity: string) => {
-      if (!entity.startsWith('#')) return Object.hasOwn(ENTITIES, entity) ? ENTITIES[entity] : whole
-      const code = /^#x/i.test(entity) ? parseInt(entity.slice(2), 16) : Number(entity.slice(1))
-      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole
-    })
+  return decodeEntities(value ?? '')
     .replace(/<!--[\s\S]*?-->|<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, ' ')
     .replace(/<\/?[a-z](?:[^<>"']|"[^"]*"|'[^']*')*>/gi, ' ')
     .replace(/\s+/g, ' ').replace(/ ([.,;:!?])/g, '$1').trim()

@@ -9,7 +9,9 @@ import { estimatedDate } from '@/lib/api/board-time'
 import { gateLabel, localTime } from '@/lib/boardDisplay'
 import { connectionLine } from '@/lib/map/itinerary'
 import { dateLabel, formatNumber, timeLabel } from '@/lib/display'
+import { flightStatus, placeName } from '@/lib/i18n/source'
 import { CollapseChevron } from './CollapseChevron'
+import { useLocale, useText } from '@/components/LocaleProvider'
 
 interface Props {
   map: maplibregl.Map
@@ -22,16 +24,18 @@ interface Props {
   onClose: () => void
 }
 
-function airportMarker(map: maplibregl.Map, airport: AirportPoint) {
+function airportMarker(map: maplibregl.Map, airport: AirportPoint, name: string) {
   const label = document.createElement('span')
   label.className = 'airport-marker'
   label.textContent = airport.iata
-  label.title = airport.name
+  label.title = name
   return new maplibregl.Marker({ element: label, anchor: 'bottom', offset: [0, -6] })
     .setLngLat([airport.lon, airport.lat]).addTo(map)
 }
 
 export function BoardRoute({ map, epoch, request, selection, aircraft, aircraftTime, outdated, onClose }: Props) {
+  const locale = useLocale()
+  const { flights: t } = useText()
   const { airport, flight, direction } = selection
   const local = AIRPORTS[airport]
   const route = useMemo(() => scheduledRoute(selection), [selection])
@@ -96,7 +100,7 @@ export function BoardRoute({ map, epoch, request, selection, aircraft, aircraftT
   }, [map, fitRoute])
 
   useEffect(() => {
-    const markers = points.map(p => airportMarker(map, p))
+    const markers = points.map(p => airportMarker(map, p, placeName(p.name, locale)))
     markersRef.current = markers.map((marker, i) => ({ marker, lon: points[i].lon, lat: points[i].lat }))
     const path = map.getSource('board-connection') as maplibregl.GeoJSONSource | undefined
     path?.setData({
@@ -109,7 +113,7 @@ export function BoardRoute({ map, epoch, request, selection, aircraft, aircraftT
         path?.setData({ type: 'FeatureCollection', features: [] })
       }
     }
-  }, [map, points, line, epoch])
+  }, [map, points, line, epoch, locale])
 
   // Close to the airport the two labels share the same spot. Lift the airport
   // code above the flight number for as long as they would overlap.
@@ -131,38 +135,39 @@ export function BoardRoute({ map, epoch, request, selection, aircraft, aircraftT
     return () => { map.off('move', place) }
   }, [map, aircraft, points, epoch])
 
-  const other = flight.otherIata || flight.city || 'Ukendt'
+  const other = flight.otherIata || placeName(flight.city, locale) || t.unknown
   const from = direction === 'A' ? other : airport
   const to = direction === 'A' ? airport : other
+  const status = flightStatus(flight.status, locale)
   const info = [flight.airline, flight.terminal,
-    flight.gate && gateLabel(selection) + ' ' + flight.gate, flight.status].filter(Boolean)
+    flight.gate && gateLabel(selection, locale) + ' ' + flight.gate, status].filter(Boolean)
   const date = estimatedDate(flight)
   const otherAirport = route && (direction === 'A' ? route.origin : route.destination)
   return (
-    <article className="map-detail board-detail board-route" aria-label="Valgt fly" aria-live="polite" data-expanded={expanded}>
+    <article className="map-detail board-detail board-route" aria-label={t.selected} aria-live="polite" data-expanded={expanded}>
       <header>
         <Plane size={17} />
-        <b>{flight.flightNo || 'Fly'}<span className="route-compact"> · {from} → {to}</span></b>
-        {aircraft ? <span className="signal-tag">LIVE</span> : <span className="route-label">{route ? 'Planlagt rute' : 'Lufthavn'}</span>}
-        <span className="route-compact route-status">{outdated ? 'Ikke bekræftet' : flight.status || localTime(flight.expected)}</span>
+        <b>{flight.flightNo || t.flight}<span className="route-compact"> · {from} → {to}</span></b>
+        {aircraft ? <span className="signal-tag">LIVE</span> : <span className="route-label">{route ? t.plannedRoute : t.airport}</span>}
+        <span className="route-compact route-status">{outdated ? t.unconfirmed : status || localTime(flight.expected)}</span>
         <div className="route-compact route-toggle">
           <CollapseChevron open={expanded} onToggle={() => setExpanded(open => !open)} />
         </div>
-        <button className="icon-btn" onClick={onClose} aria-label="Luk flydetaljer"><X size={18}/></button>
+        <button className="icon-btn" onClick={onClose} aria-label={t.close}><X size={18}/></button>
       </header>
       <div className="route-info" tabIndex={expanded ? 0 : undefined}>
         <h3>{from} → {to}</h3>
-        <p>{direction === 'A' ? 'Fra' : 'Til'} {flight.city || other} · {date && dateLabel(date)}{' '}
+        <p>{direction === 'A' ? t.from : t.to} {placeName(flight.city, locale) || other} · {date && dateLabel(date, locale)}{' '}
           {flight.delayed && <s>{localTime(flight.scheduled)} </s>}{localTime(flight.expected)}</p>
         {info.length > 0 && <p className="subtle">{info.join(' · ')}</p>}
         {aircraft ?
-          <p className="source">ADS-B · {aircraft.callsign} · {timeLabel(aircraft.positionAt ?? aircraftTime)} · {formatNumber(aircraft.alt)} ft · {formatNumber(aircraft.speed * 1.852)} km/t</p> :
-          <p className="source">{outdated ? 'Flyet kan ikke længere bekræftes på tavlen. ' : 'Ingen bekræftet liveposition. '}
-            {route ? 'Linjen viser forbindelsen mellem lufthavnene.' : 'Kun lufthavnen er kendt.'}</p>}
+          <p className="source">ADS-B · {aircraft.callsign} · {timeLabel(aircraft.positionAt ?? aircraftTime)} · {formatNumber(aircraft.alt, 0, locale)} ft · {t.speed(formatNumber(aircraft.speed * 1.852, 0, locale))}</p> :
+          <p className="source">{outdated ? t.notOnBoard : t.noLivePosition}
+            {route ? t.lineBetween : t.airportOnly}</p>}
       </div>
       <div className="route-actions">
-        {route && <button onClick={() => fitRoute()}><Route size={15}/>Hele ruten</button>}
-        {aircraft && <button onClick={locate}><LocateFixed size={15}/>Find fly</button>}
+        {route && <button onClick={() => fitRoute()}><Route size={15}/>{t.wholeRoute}</button>}
+        {aircraft && <button onClick={locate}><LocateFixed size={15}/>{t.find}</button>}
         <button onClick={showAirport}><MapPin size={15}/>{airport}</button>
         {!aircraft && otherAirport && <button onClick={() => {
           showingRoute.current = false

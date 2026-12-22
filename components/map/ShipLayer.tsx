@@ -7,9 +7,10 @@ import { LocateFixed, Ship as ShipIcon, X } from 'lucide-react'
 import { CollapseChevron } from './CollapseChevron'
 import { useShips } from '@/lib/hooks/useShips'
 import { dateLabel, timeLabel } from '@/lib/display'
-import { knotsLabel, SHIP_TYPES, shipType, wake } from '@/lib/ships'
+import { knotsLabel, SHIP_TYPES, shipName, shipType, wake } from '@/lib/ships'
 import { fetchShipTrack, sourceNames } from '@/lib/ships-live'
 import { createSourceAnimator, type SourceAnimator } from '@/lib/map/animateSource'
+import { useLocale, useText } from '@/components/LocaleProvider'
 
 interface Props {
   map: maplibregl.Map
@@ -21,7 +22,7 @@ interface Props {
 const source = 'ships'
 const trail = 'ship-trail'
 const credit = '<a href="https://openwaters.io/ais/" target="_blank" rel="noopener noreferrer">Open Waters AIS</a> · <a href="https://www.aishub.net" target="_blank" rel="noopener noreferrer">AISHub</a> · <a href="https://aisstream.io" target="_blank" rel="noopener noreferrer">aisstream.io</a> · BarentsWatch (NLOD) · Fintraffic (CC BY 4.0)'
-const archive = '<a href="http://aisdata.ais.dk/" target="_blank" rel="noopener noreferrer">Søfartsstyrelsen</a>'
+const archive = (agency: string) => `<a href="http://aisdata.ais.dk/" target="_blank" rel="noopener noreferrer">${agency}</a>`
 export const shipLayer = 'ship-icons'
 
 // A pointed hull under way, a round mark at rest.
@@ -40,6 +41,8 @@ function drawShip(color: string, moving: boolean) {
 }
 
 export function ShipLayer({ map, epoch, selected, onClose }: Props) {
+  const locale = useLocale()
+  const { ships: t, shipTypes } = useText()
   const { ships, tracks, second, moment, live, credits } = useShips()
   const recorded = !!tracks
   const animator = useRef<SourceAnimator | null>(null)
@@ -59,7 +62,7 @@ export function ShipLayer({ map, epoch, selected, onClose }: Props) {
     }
     const empty: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] }
     map.addSource(trail, { type: 'geojson', data: empty })
-    map.addSource(source, { type: 'geojson', data: empty, attribution: recorded ? archive : credit })
+    map.addSource(source, { type: 'geojson', data: empty, attribution: recorded ? archive(t.agency) : credit })
     animator.current = createSourceAnimator(map, source, { durationMs: 4000, maxFps: 12 })
     map.addLayer({ id: trail, source: trail, type: 'line', layout: { 'line-cap': 'round', 'line-join': 'round' },
       paint: { 'line-color': '#8abcff', 'line-width': 3, 'line-opacity': 0.85 } })
@@ -83,16 +86,16 @@ export function ShipLayer({ map, epoch, selected, onClose }: Props) {
       for (const id of ['ship-names', shipLayer, trail]) if (map.getLayer(id)) map.removeLayer(id)
       for (const id of [source, trail]) if (map.getSource(id)) map.removeSource(id)
     }
-  }, [map, epoch, recorded])
+  }, [map, epoch, recorded, t])
 
   useEffect(() => {
     if (!map.style) return
     // Live positions arrive once a minute. Sail to them instead of jumping.
     animator.current?.update(ships.map(s => ({
       id: String(s.id), lon: s.lon, lat: s.lat,
-      properties: { id: s.id, name: s.name, length: s.length, course: s.course ?? 0, icon: 'ship-' + s.type + (s.course == null ? '-still' : '') },
+      properties: { id: s.id, name: shipName(s.name, locale), length: s.length, course: s.course ?? 0, icon: 'ship-' + s.type + (s.course == null ? '-still' : '') },
     })))
-  }, [map, epoch, ships, recorded])
+  }, [map, epoch, ships, recorded, locale])
 
   useEffect(() => {
     if (!map.style) return
@@ -106,28 +109,28 @@ export function ShipLayer({ map, epoch, selected, onClose }: Props) {
   if (selected == null) return null
   const kind = ship && shipType(ship.type)
   return (
-    <article className="map-detail board-detail" aria-label="Valgt skib">
+    <article className="map-detail board-detail" aria-label={t.selected}>
       <header>
         <ShipIcon size={17}/>
-        <b>{ship?.name ?? 'Skib'}</b>
+        <b>{ship ? shipName(ship.name, locale) : t.ship}</b>
         <CollapseChevron open={open} onToggle={() => setOpen(o => !o)}/>
-        <button className="icon-btn" onClick={onClose} aria-label="Luk skibsdetaljer"><X size={18}/></button>
+        <button className="icon-btn" onClick={onClose} aria-label={t.close}><X size={18}/></button>
       </header>
       {open && <>
         <div className="route-info">
           {ship && kind ? <>
-            <p className="ship-kind"><i style={{ background: kind.color }}/>{kind.label}</p>
-            {ship.to && <p className="subtle">Destination oplyst af skibet: {ship.to}</p>}
+            <p className="ship-kind"><i style={{ background: kind.color }}/>{shipTypes[kind.type]}</p>
+            {ship.to && <p className="subtle">{t.destination(ship.to)}</p>}
             <div className="flight-readings">
-              <div><small>Fart</small><b>{knotsLabel(ship.knots)}</b></div>
-              <div><small>Længde</small><b>{ship.length ? ship.length + ' m' : 'Ukendt'}</b></div>
+              <div><small>{t.speed}</small><b>{knotsLabel(ship.knots, locale)}</b></div>
+              <div><small>{t.length}</small><b>{ship.length ? ship.length + ' m' : t.unknown}</b></div>
             </div>
-          </> : <p className="subtle">Skibets position er ikke modtaget for nylig.</p>}
-          <p className="source">{moment ? <>Optagelse fra {dateLabel(moment)} kl. {timeLabel(moment)} · Søfartsstyrelsen</>
-            : <>{ship?.seen && <>Position modtaget kl. {timeLabel(ship.seen)} · </>}{sourceNames(credits)}{sailed?.length ? ' · Linjen viser op til seks timers sejlads' : ''}</>}</p>
+          </> : <p className="subtle">{t.noPosition}</p>}
+          <p className="source">{moment ? <>{t.recording(dateLabel(moment, locale), timeLabel(moment))} · {t.agency}</>
+            : <>{!!ship?.seen && t.received(timeLabel(ship.seen))}{sourceNames(credits)}{sailed?.length ? t.track : ''}</>}</p>
         </div>
         {ship && <div className="route-actions">
-          <button onClick={() => map.easeTo({ center: [ship.lon, ship.lat], zoom: Math.max(map.getZoom(), 11), duration: 450 })}><LocateFixed size={15}/>Find skib</button>
+          <button onClick={() => map.easeTo({ center: [ship.lon, ship.lat], zoom: Math.max(map.getZoom(), 11), duration: 450 })}><LocateFixed size={15}/>{t.find}</button>
         </div>}
       </>}
     </article>

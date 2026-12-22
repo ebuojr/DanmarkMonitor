@@ -1,15 +1,7 @@
 export type NewsSource = string
 
-export const NEWS_TOPICS = [
-  { id: 'indland', label: 'Danmark' },
-  { id: 'udland', label: 'Udland' },
-  { id: 'erhverv', label: 'Erhverv' },
-  { id: 'kultur', label: 'Kultur' },
-  { id: 'sport', label: 'Sport' },
-  { id: 'debat', label: 'Debat' },
-  { id: 'andet', label: 'Andet' },
-] as const
-export type NewsTopic = typeof NEWS_TOPICS[number]['id']
+export const NEWS_TOPICS = ['indland', 'udland', 'erhverv', 'kultur', 'sport', 'debat', 'andet'] as const
+export type NewsTopic = typeof NEWS_TOPICS[number]
 
 export interface Article {
   id: string

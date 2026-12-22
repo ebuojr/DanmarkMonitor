@@ -1,4 +1,6 @@
 import type maplibregl from 'maplibre-gl'
+import type { Locale } from '@/lib/i18n/locale'
+import type { Expression } from '@/lib/map/columns'
 
 // Basemap styles. Light and dark are OpenFreeMap VECTOR styles (free, no
 // key, no registration — fits the repo's no-API-keys rule): unlike the old
@@ -139,9 +141,17 @@ const BRIGHT_OVERRIDES: Record<string, LayerOverride> = {
   'railway-transit-hatching': { filter: TRANSIT_FILTER },
 }
 
+// Place names in the reader's language. The tiles spell the English name in
+// two ways, and most Danish towns only have their local name.
+export const PLACE_NAME: Record<Locale, Expression> = {
+  da: ['coalesce', ['get', 'name:da'], ['get', 'name']],
+  en: ['coalesce', ['get', 'name:en'], ['get', 'name_en'], ['get', 'name']],
+}
+
 function applyOverrides(
   style: maplibregl.StyleSpecification,
-  overrides: Record<string, LayerOverride>
+  overrides: Record<string, LayerOverride>,
+  locale: Locale
 ): maplibregl.StyleSpecification {
   if (overrides === BRIGHT_OVERRIDES && style.sources.ne2_shaded) {
     // At national zoom the vector landcover tiles are sparse. Blend the
@@ -163,10 +173,10 @@ function applyOverrides(
       delete layer.layout['icon-image']
     }
     if (layer.type === 'symbol' && layer['source-layer'] === 'water_name') {
-      layer.layout = { ...layer.layout, 'text-field': ['coalesce', ['get', 'name:da'], ['get', 'name']] }
+      layer.layout = { ...layer.layout, 'text-field': PLACE_NAME[locale] }
     }
     if (layer.type === 'symbol' && layer['source-layer'] === 'place') {
-      layer.layout = { ...layer.layout, 'text-field': ['coalesce', ['get', 'name:da'], ['get', 'name']] }
+      layer.layout = { ...layer.layout, 'text-field': PLACE_NAME[locale] }
       const dark = overrides === DARK_OVERRIDES
       if (dark) {
         delete layer.layout['icon-image']
@@ -254,28 +264,29 @@ const SATELLITE_STYLE: maplibregl.StyleSpecification = {
   layers: [{ id: 'base-satellite', type: 'raster', source: 'tiles-satellite' }],
 }
 
-const cache = new Map<MapStyle, Promise<maplibregl.StyleSpecification>>()
+const cache = new Map<string, Promise<maplibregl.StyleSpecification>>()
 
 /**
  * Resolve the base style spec for a map style. Vector styles are fetched
  * once and cached; a fetch failure resolves to the raster fallback WITHOUT
  * caching, so the next style switch retries OpenFreeMap.
  */
-export function getBaseStyle(style: MapStyle): Promise<maplibregl.StyleSpecification> {
+export function getBaseStyle(style: MapStyle, locale: Locale = 'da'): Promise<maplibregl.StyleSpecification> {
   if (style === 'satellite') return Promise.resolve(SATELLITE_STYLE)
-  const cached = cache.get(style)
+  const key = style + ' ' + locale
+  const cached = cache.get(key)
   if (cached) return cached
   const promise = fetch(STYLE_URLS[style], { signal: AbortSignal.timeout(6000) })
     .then((res) => {
       if (!res.ok) throw new Error(`style fetch ${res.status}`)
       return res.json() as Promise<maplibregl.StyleSpecification>
     })
-    .then((spec) => applyOverrides(spec, style === 'dark' ? DARK_OVERRIDES : BRIGHT_OVERRIDES))
+    .then((spec) => applyOverrides(spec, style === 'dark' ? DARK_OVERRIDES : BRIGHT_OVERRIDES, locale))
     .catch((err) => {
       console.warn(`[map] OpenFreeMap ${style} style unavailable, using raster fallback:`, err)
-      cache.delete(style)
+      cache.delete(key)
       return FALLBACKS[style]()
     })
-  cache.set(style, promise)
+  cache.set(key, promise)
   return promise
 }

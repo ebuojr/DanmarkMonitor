@@ -10,16 +10,8 @@ import { CollapseChevron } from '@/components/map/CollapseChevron'
 import { cn } from '@/lib/utils'
 import type { Journey, JourneyStop, VehicleType } from '@/lib/types/transport'
 import { TYPE_COLOR } from '@/lib/map/palette'
-
-const VEHICLE_LABEL: Record<VehicleType, string> = {
-  ic: 'IC / Lyntog',
-  regional: 'Regional',
-  stog: 'S-tog',
-  metro: 'Metro',
-  bus: 'Bus',
-  ferry: 'Færge',
-  other: 'Transport',
-}
+import { vehicleName } from '@/lib/i18n/source'
+import { useLocale, useText } from '@/components/LocaleProvider'
 
 interface Props {
   jid: string
@@ -88,6 +80,8 @@ function classifyStops(stops: JourneyStop[], nowMin: number): { statuses: StopSt
 }
 
 export function JourneyPanel({ jid, name, type, destination, journey, isLoading, onClose, selectedStop, onFocusStop, onShowRoute }: Props) {
+  const locale = useLocale()
+  const { journey: t } = useText()
   // On a phone the list of stops would cover the route it belongs to.
   const [open, setOpen] = useState(() => !window.matchMedia('(max-width: 899px) and (orientation: portrait)').matches)
   const color = TYPE_COLOR[type] ?? TYPE_COLOR.other
@@ -130,17 +124,17 @@ export function JourneyPanel({ jid, name, type, destination, journey, isLoading,
             ) : (
               <Train size={14} className="text-blue-400 shrink-0" />
             )}
-            <span className="text-sm font-semibold text-foreground truncate">{name}</span>
+            <span className="text-sm font-semibold text-foreground truncate">{vehicleName(name, locale)}</span>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
             <CollapseChevron open={open} onToggle={() => setOpen((o) => !o)} />
-            <button aria-label="Luk rute" onClick={onClose} className="text-muted-foreground hover:text-foreground transition-colors">
+            <button aria-label={t.close} onClick={onClose} className="text-muted-foreground hover:text-foreground transition-colors">
               <X size={13} />
             </button>
           </div>
         </div>
         <div className="flex items-center gap-2 mt-1.5 flex-wrap">
-          <Badge variant="secondary">{VEHICLE_LABEL[type] ?? 'Transport'}</Badge>
+          <Badge variant="secondary">{t.types[type] ?? t.types.other}</Badge>
           {headerDestination && (
             <span className="text-xs text-muted-foreground truncate">
               → <span className="text-foreground font-medium">{headerDestination}</span>
@@ -150,8 +144,8 @@ export function JourneyPanel({ jid, name, type, destination, journey, isLoading,
       </CardHeader>
 
       {!open && stops.length > 0 && (
-        <button type="button" className="journey-next" onClick={() => setOpen(true)} aria-label="Vis alle stop">
-          <span>{nextIndex === -1 ? 'Sidste stop' : 'Næste stop'}</span><b>{stops[scrollIndex].name}</b>
+        <button type="button" className="journey-next" onClick={() => setOpen(true)} aria-label={t.showStops}>
+          <span>{nextIndex === -1 ? t.lastStop : t.nextStop}</span><b>{stops[scrollIndex].name}</b>
           <time>{stops[scrollIndex].dep ?? stops[scrollIndex].arr}{!!stops[scrollIndex].delayMin && stops[scrollIndex].delayMin! > 0 &&
             <span className="text-red-400"> +{stops[scrollIndex].delayMin}</span>}</time>
         </button>
@@ -168,12 +162,12 @@ export function JourneyPanel({ jid, name, type, destination, journey, isLoading,
             <div className="h-3 bg-muted rounded w-2/3" />
           </div>
         ) : !journey || journey.stops.length === 0 ? (
-          <p className="text-xs text-muted-foreground">Rute utilgængelig</p>
+          <p className="text-xs text-muted-foreground">{t.unavailable}</p>
         ) : (
           <>
           <div className="journey-actions">
-            <span className="source">Beregnet position</span>
-            <button type="button" className="text-action" onClick={onShowRoute}><Route size={15}/>Hele ruten</button>
+            <span className="source">{t.estimated}</span>
+            <button type="button" className="text-action" onClick={onShowRoute}><Route size={15}/>{t.wholeRoute}</button>
           </div>
           <ScrollArea className="h-56 max-h-[40dvh]">
             <div className="relative pr-2">

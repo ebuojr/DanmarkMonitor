@@ -1,3 +1,4 @@
+import type { Locale } from './i18n/locale'
 import type { WeatherStation, WeatherResponse } from './types/weather'
 
 // Ordered by priority when two labels would occupy the same space on the map.
@@ -72,18 +73,19 @@ export function currentHour(forecast: CityForecast | undefined, now: number) {
   })
 }
 
-export function describeWeather(symbol: string) {
+export function describeWeather(symbol: string, locale: Locale = 'da') {
   const [condition, phase] = symbol.split('_')
-  if (condition.includes('thunder')) return 'Torden'
-  if (condition.includes('sleet')) return 'Slud'
-  if (condition.includes('snow')) return 'Sne'
-  if (condition.includes('rainshowers')) return 'Regnbyger'
-  if (condition.includes('rain')) return 'Regn'
-  if (condition === 'fog') return 'Tåge'
-  if (condition === 'partlycloudy') return 'Delvist skyet'
-  if (condition === 'cloudy') return 'Skyet'
-  if (condition === 'fair') return 'Let skyet'
-  if (condition === 'clearsky') return phase === 'night' ? 'Klart' : 'Solrigt'
+  const say = (danish: string, english: string) => locale === 'en' ? english : danish
+  if (condition.includes('thunder')) return say('Torden', 'Thunder')
+  if (condition.includes('sleet')) return say('Slud', 'Sleet')
+  if (condition.includes('snow')) return say('Sne', 'Snow')
+  if (condition.includes('rainshowers')) return say('Regnbyger', 'Rain showers')
+  if (condition.includes('rain')) return say('Regn', 'Rain')
+  if (condition === 'fog') return say('Tåge', 'Fog')
+  if (condition === 'partlycloudy') return say('Delvist skyet', 'Partly cloudy')
+  if (condition === 'cloudy') return say('Skyet', 'Cloudy')
+  if (condition === 'fair') return say('Let skyet', 'Mostly clear')
+  if (condition === 'clearsky') return phase === 'night' ? say('Klart', 'Clear') : say('Solrigt', 'Sunny')
   return ''
 }
 

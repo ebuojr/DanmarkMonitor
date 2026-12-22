@@ -1,10 +1,11 @@
 import { Sun, Moon, Globe } from 'lucide-react'
+import { useText } from '@/components/LocaleProvider'
 import type { MapStyle } from './DenmarkMap'
 
 const styles = [
-  { id: 'light', label: 'Lys', Icon: Sun },
-  { id: 'dark', label: 'Mørk', Icon: Moon },
-  { id: 'satellite', label: 'Satellit', Icon: Globe },
+  { id: 'light', Icon: Sun },
+  { id: 'dark', Icon: Moon },
+  { id: 'satellite', Icon: Globe },
 ] as const
 
 export interface StyleProps {
@@ -13,11 +14,12 @@ export interface StyleProps {
 }
 
 export function MapStyleToggle({ value, onChange }: StyleProps) {
+  const { map: t, layers } = useText()
   return (
-    <div className="segments" role="group" aria-label="Korttype">
-      {styles.map(({ id, label, Icon }) => (
+    <div className="segments" role="group" aria-label={layers.mapType}>
+      {styles.map(({ id, Icon }) => (
         <button key={id} onClick={() => onChange(id)} aria-pressed={value === id}>
-          <Icon size={16} />{label}
+          <Icon size={16} />{t[id]}
         </button>
       ))}
     </div>

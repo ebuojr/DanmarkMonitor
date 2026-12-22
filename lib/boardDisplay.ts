@@ -1,5 +1,6 @@
 import type { BoardSelection } from './flightNavigation'
 import type { BoardFlight } from './types/flights'
+import type { Locale } from '@/lib/i18n/locale'
 import { dateLabel, timeLabel } from '@/lib/display'
 import { estimatedDate } from '@/lib/api/board-time'
 
@@ -15,11 +16,12 @@ export function localTime(value: string) {
   return timeLabel(value)
 }
 
-export function expectedDay(flight: BoardFlight) {
+export function expectedDay(flight: BoardFlight, locale: Locale = 'da') {
   const date = estimatedDate(flight)
-  return date && date !== flight.scheduledDate ? dateLabel(date) : ''
+  return date && date !== flight.scheduledDate ? dateLabel(date, locale) : ''
 }
 
-export function gateLabel({ airport, direction }: Pick<BoardSelection, 'airport' | 'direction'>) {
-  return airport === 'AAR' && direction === 'A' ? 'Bagage' : 'Gate'
+export function gateLabel({ airport, direction }: Pick<BoardSelection, 'airport' | 'direction'>, locale: Locale = 'da') {
+  if (airport !== 'AAR' || direction !== 'A') return 'Gate'
+  return locale === 'en' ? 'Baggage' : 'Bagage'
 }

@@ -23,13 +23,13 @@ import { useRoadTraffic } from '@/lib/hooks/useRoadTraffic'
 import { useDisruptions } from '@/lib/hooks/useDisruptions'
 import { useFlightTracking } from '@/lib/hooks/useFlightTracking'
 import { formatNumber } from '@/lib/display'
+import type { Dictionary } from '@/lib/i18n/locale'
+import { placeName, warningEvent } from '@/lib/i18n/source'
+import { LanguageLink } from '@/components/LanguageLink'
+import { useLocale, useText } from '@/components/LocaleProvider'
+import { Linked } from '@/components/ui/linked'
 
-export const pages = {
-  overview: 'Overblik', weather: 'Vejr og varsler', energy: 'El og energi',
-  roadtraffic: 'Veje', transport: 'Tog og busser', flights: 'Fly og lufthavne', ships: 'Skibstrafik',
-  stocks: 'Danske aktier', statistics: 'Danmark i tal',
-}
-export type Page = keyof typeof pages
+export type Page = keyof Dictionary['pages']
 
 type Weather = ReturnType<typeof useCityWeather>
 interface Props {
@@ -48,6 +48,7 @@ interface Props {
 }
 
 export function Sidebar({ page, statistics, navigate, place, cityWeather, select, focus, showLayer, activeTarget, clearFocus, openNews, dismiss }: Props) {
+  const { overview: t, pages } = useText()
   const titleRef = useRef<HTMLHeadingElement>(null)
   const previous = useRef(page)
   useEffect(() => {
@@ -60,16 +61,16 @@ export function Sidebar({ page, statistics, navigate, place, cityWeather, select
     <>
       {(page !== 'overview' || dismiss) && (
         <div className="panel-title">
-          {page !== 'overview' && <button className="icon-btn" onClick={() => navigate('overview')} aria-label="Tilbage til overblik"><ArrowLeft size={20} /></button>}
+          {page !== 'overview' && <button className="icon-btn" onClick={() => navigate('overview')} aria-label={t.back}><ArrowLeft size={20} /></button>}
           <h2 tabIndex={-1} ref={titleRef}>{pages[page]}</h2>
-          {isLayer && <button className="text-action" aria-label="Vis lag" onClick={() => showLayer(page)}><MapPinned size={16}/><span>Vis lag</span></button>}
-          {dismiss && page === 'statistics' && <button className="text-action" aria-label="Vis statistikkort" onClick={dismiss}><MapPinned size={16}/><span>Vis kort</span></button>}
-          {dismiss && <button className="icon-btn" onClick={dismiss} aria-label="Luk overblik"><X size={19}/></button>}
+          {isLayer && <button className="text-action" aria-label={t.showLayer} onClick={() => showLayer(page)}><MapPinned size={16}/><span>{t.showLayer}</span></button>}
+          {dismiss && page === 'statistics' && <button className="text-action" aria-label={t.showStatisticsMap} onClick={dismiss}><MapPinned size={16}/><span>{t.showMap}</span></button>}
+          {dismiss && <button className="icon-btn" onClick={dismiss} aria-label={t.close}><X size={19}/></button>}
         </div>
       )}
       <div key={page} className={page === 'overview' ? 'overview' : 'details'}>
         {page === 'overview' && <>
-          {!dismiss && <h2 className="sr-only" ref={titleRef} tabIndex={-1}>Overblik</h2>}
+          {!dismiss && <h2 className="sr-only" ref={titleRef} tabIndex={-1}>{pages.overview}</h2>}
           <WeatherHero place={place} loading={cityWeather.loading} onClick={() => navigate('weather')} />
           <WarningNotice weather={cityWeather} onClick={() => navigate('weather')} />
           <PowerSummary open={() => navigate('energy')} zone={place.city.zone} />
@@ -77,15 +78,18 @@ export function Sidebar({ page, statistics, navigate, place, cityWeather, select
           <TrafficSummary navigate={navigate} />
           <section className="summary-card headlines">
             <button className="summary-head" onClick={openNews}>
-              <Newspaper size={18} /><b>Seneste nyt</b><span>Læs nyheder</span><ChevronRight size={15}/>
+              <Newspaper size={18} /><b>{t.latestNews}</b><span>{t.readNews}</span><ChevronRight size={15}/>
             </button>
             <NewsWidget limit={3} />
           </section>
           <MarketSummary open={() => navigate('stocks')} />
+          {/* The phone's top bar has no room for the language. */}
+          {dismiss && <LanguageLink variant="row" className="summary-card market-summary"/>}
           <div className="sources-link">
-            <a href="https://github.com/ebuojr/DanmarkMonitor" target="_blank" rel="noopener noreferrer">DanmarkMonitor på GitHub</a>
-            <span>Vejr · DMI og <a href="https://www.met.no/" target="_blank" rel="noopener noreferrer">MET Norway</a></span>
+            <a href="https://github.com/ebuojr/DanmarkMonitor" target="_blank" rel="noopener noreferrer">{t.github}</a>
+            <span><Linked text={t.weatherSource} to={['https://www.met.no/']}/></span>
           </div>
+
         </>}
         {page === 'weather' &&
           <WeatherWidget key={place.city.name} place={place} conditions={cityWeather.conditions}
@@ -104,18 +108,23 @@ export function Sidebar({ page, statistics, navigate, place, cityWeather, select
 }
 
 function WarningNotice({ weather, onClick }: { weather: Weather; onClick: () => void }) {
+  const locale = useLocale()
+  const t = useText().overview
   const { data, isLoading } = weather.weather
   const warnings = data?.data?.warnings
   const unavailable = !weather.warningsCurrent
   if (isLoading || (!unavailable && !warnings?.length)) return null
+  const { text, lang } = unavailable ? { text: t.warningsUnavailable } : warningEvent(warnings![0].event, locale)
   return (
     <button className="attention warning-notice" onClick={onClick}>
-      <TriangleAlert size={18}/><span>{unavailable ? 'DMI-varsler utilgængelige' : warnings?.[0].event}</span><ChevronRight size={16}/>
+      <TriangleAlert size={18}/><span lang={lang}>{text}</span><ChevronRight size={16}/>
     </button>
   )
 }
 
 function PowerSummary({ open, zone }: { open: () => void; zone: 'dk1' | 'dk2' }) {
+  const locale = useLocale()
+  const { overview: t, percent } = useText()
   const prices = usePrices()
   const energy = useEnergy()
   const data = !prices.error && prices.data?.data
@@ -124,42 +133,43 @@ function PowerSummary({ open, zone }: { open: () => void; zone: 'dk1' | 'dk2' })
   const pct = power ? power.renewablesPct : null
   return (
     <button className="summary-card power-summary" onClick={open}>
-      <span className="summary-head"><Zap size={18} className="power-icon"/><b>Elpriser</b><span>øre/kWh</span><ChevronRight size={16} /></span>
+      <span className="summary-head"><Zap size={18} className="power-icon"/><b>{t.prices}</b><span>øre/kWh</span><ChevronRight size={16} /></span>
       <span className="energy-grid">
         {price ? (['dk1','dk2'] as const).map(zone => (
-          <span key={zone}><small>{zone === 'dk1' ? 'Vest · DK1' : 'Øst · DK2'}</small><strong>{formatNumber(price[zone], 2)}</strong></span>
-        )) : <span className="subtle col-span-2">{prices.isLoading ? 'Henter priser…' : 'Aktuel spotpris mangler'}</span>}
+          <span key={zone}><small>{zone === 'dk1' ? t.west : t.east}</small><strong>{formatNumber(price[zone], 2, locale)}</strong></span>
+        )) : <span className="subtle col-span-2">{prices.isLoading ? t.loadingPrices : t.priceMissing}</span>}
         {data && <PriceGraph data={data} zone={zone} />}
       </span>
-      <span className="production"><Wind size={17} />Vind og sol
+      <span className="production"><Wind size={17} />{t.windAndSun}
         <span className="progress">{pct != null && <i style={{ width: Math.min(100, Math.max(0, pct)) + '%' }} />}</span>
-        <b>{pct == null ? '–' : pct + ' %'}</b>
+        <b>{pct == null ? '–' : percent(pct)}</b>
       </span>
     </button>
   )
 }
 
 function TrafficSummary({ navigate }: Pick<Props, 'navigate'>) {
+  const t = useText().overview
   const roads = useRoadTraffic()
   const transit = useDisruptions()
   const { live } = useFlightTracking()
   const items = [
-    { page: 'roadtraffic', title: 'Vejmeldinger', Icon: CarFront, count: roads.error ? null : roads.data?.data?.features.length, partial: roads.data?.data?.partial },
-    { page: 'transport', title: 'Tog og busser', Icon: TrainFront, count: transit.error ? null : transit.data?.data?.disruptions.length, partial: transit.data?.data?.partial || transit.data?.data?.capped },
-    { page: 'flights', title: 'Fly og lufthavne', Icon: Plane, count: live?.aircraft.length, partial: false },
-    { page: 'ships', title: 'Skibstrafik', Icon: Ship, count: 'Se på kort', partial: false },
+    { page: 'roadtraffic', title: t.roads, Icon: CarFront, count: roads.error ? null : roads.data?.data?.features.length, partial: roads.data?.data?.partial },
+    { page: 'transport', title: t.transit, Icon: TrainFront, count: transit.error ? null : transit.data?.data?.disruptions.length, partial: transit.data?.data?.partial || transit.data?.data?.capped },
+    { page: 'flights', title: t.flights, Icon: Plane, count: live?.aircraft.length, partial: false },
+    { page: 'ships', title: t.ships, Icon: Ship, count: t.seeOnMap, partial: false },
   ] as const
   return (
     <section className="summary-card traffic">
-      <h3>Trafik</h3>
+      <h3>{t.traffic}</h3>
       <div>
         {items.map(({ page, title, Icon, count, partial }) =>
           <button key={page} onClick={() => navigate(page)}>
             <Icon size={17} /><span>{title}</span>
-            <b>{count == null ? <><span aria-hidden>–</span><span className="sr-only">Ukendt antal</span></> : <>
+            <b>{count == null ? <><span aria-hidden>–</span><span className="sr-only">{t.unknownCount}</span></> : <>
               {count}{partial && '+'}
-              {page === 'transport' && (count === 1 && !partial ? ' melding' : ' meldinger')}
-              {page === 'flights' && ' i luften'}
+              {page === 'transport' && t.notices(count, !!partial)}
+              {page === 'flights' && t.airborne}
             </>}</b><ChevronRight size={16}/>
           </button>)}
       </div>
@@ -168,19 +178,23 @@ function TrafficSummary({ navigate }: Pick<Props, 'navigate'>) {
 }
 
 function MarketSummary({ open }: { open: () => void }) {
+  const locale = useLocale()
+  const { percent } = useText()
   const { data, error } = useStocks()
   const index = !error && data?.data?.stocks.find(s => s.symbol === '^OMXC25')
   return (
     <button className="summary-card market-summary" onClick={open}>
       <TrendingUp size={18}/><b>OMXC25</b>
-      {index && <><span>{formatNumber(index.price, 2)}</span>
-        <small className={index.changePercent < 0 ? 'negative' : 'positive'}>{index.changePercent > 0 ? '+' : ''}{formatNumber(index.changePercent, 2)} %</small></>}
+      {index && <><span>{formatNumber(index.price, 2, locale)}</span>
+        <small className={index.changePercent < 0 ? 'negative' : 'positive'}>{index.changePercent > 0 ? '+' : ''}{percent(formatNumber(index.changePercent, 2, locale))}</small></>}
       <ChevronRight size={16}/>
     </button>
   )
 }
 
 export function PocketSummary({ place, cityWeather, navigate, openNews }: Pick<Props, 'place' | 'cityWeather' | 'navigate' | 'openNews'>) {
+  const locale = useLocale()
+  const { overview: t, pages, shell } = useText()
   const prices = usePrices()
   const current = prices.error ? null : prices.data?.data?.current
   const warnings = cityWeather.warningsCurrent ? cityWeather.weather.data?.data?.warnings : null
@@ -189,14 +203,14 @@ export function PocketSummary({ place, cityWeather, navigate, openNews }: Pick<P
     <div className="pocket glass">
       <button className="pocket-open" onClick={() => navigate('overview')} aria-haspopup="dialog">
         <i />
-        <span><span className="sr-only">Åbn overblik. </span><WeatherSymbol symbol={place.current?.symbol} size={26} />{place.city.name} <b>{place.temperature == null ? '–' : Math.round(place.temperature) + '°'}</b></span>
-        {!cityWeather.warningsCurrent && !cityWeather.weather.isLoading ? <span className="alert-count"><TriangleAlert size={16}/>Tjek varsler</span>
-          : warnings?.length ? <span className="alert-count"><TriangleAlert size={16}/>{warnings.length} {warnings.length === 1 ? 'varsel' : 'varsler'}</span>
-          : current?.[zone] != null ? <span title="Spotpris i øre pr. kWh"><Zap size={15} className="power-icon"/><span className="sr-only">Spotpris </span>{zone.toUpperCase()} <b>{formatNumber(current[zone], 1)} øre</b><span className="sr-only"> pr. kWh</span></span>
-          : <span>Overblik</span>}
+        <span><span className="sr-only">{t.open}</span><WeatherSymbol symbol={place.current?.symbol} size={26} />{placeName(place.city.name, locale)} <b>{place.temperature == null ? '–' : Math.round(place.temperature) + '°'}</b></span>
+        {!cityWeather.warningsCurrent && !cityWeather.weather.isLoading ? <span className="alert-count"><TriangleAlert size={16}/>{t.checkWarnings}</span>
+          : warnings?.length ? <span className="alert-count"><TriangleAlert size={16}/>{t.warnings(warnings.length)}</span>
+          : current?.[zone] != null ? <span title={t.spotPriceHint}><Zap size={15} className="power-icon"/><span className="sr-only">{t.spotPrice}</span>{zone.toUpperCase()} <b>{formatNumber(current[zone], 1, locale)} øre</b><span className="sr-only">{t.perKwh}</span></span>
+          : <span>{pages.overview}</span>}
         <ChevronRight size={16}/>
       </button>
-      <button className="pocket-news" onClick={openNews} aria-haspopup="dialog" aria-label="Nyheder"><Newspaper size={20}/></button>
+      <button className="pocket-news" onClick={openNews} aria-haspopup="dialog" aria-label={shell.news}><Newspaper size={20}/></button>
     </div>
   )
 }

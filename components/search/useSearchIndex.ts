@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo } from 'react'
-import { areaName, country, isEmissionsQuery, metrics, statisticResults } from '@/lib/statistics'
+import { areaName, country, isEmissionsQuery, statisticResults } from '@/lib/statistics'
 import type { StatSelection } from '@/lib/types/statistics'
 import { CITIES } from '@/lib/forecast'
 import { AIRPORTS } from '@/lib/flightNavigation'
@@ -10,7 +10,9 @@ import useSWR from 'swr'
 import { useFlightTracking } from '@/lib/hooks/useFlightTracking'
 import { useRoadTraffic } from '@/lib/hooks/useRoadTraffic'
 import { useShips } from '@/lib/hooks/useShips'
-import { shipType } from '@/lib/ships'
+import { shipName, shipType } from '@/lib/ships'
+import { placeAliases, placeName, roadTitle, siteName, vehicleName } from '@/lib/i18n/source'
+import { useDanishSource, useLocale, useText } from '@/components/LocaleProvider'
 import { useNews } from '@/lib/hooks/useNews'
 import { fetcher } from '@/lib/hooks/fetcher'
 import { WIND_TURBINES_GEOJSON } from '@/lib/data/wind-turbines'
@@ -20,23 +22,14 @@ import type { FocusTarget } from '@/components/map/DenmarkMap'
 
 export type SearchGroup = 'statistics' | 'cities' | 'transport' | 'flights' | 'ships' | 'energy' | 'roadtraffic' | 'airports' | 'news'
 
-export const GROUP_LABEL: Record<SearchGroup, string> = {
-  cities: 'Byer',
-  statistics: 'Danmark i tal',
-  transport: 'Transport',
-  flights: 'Fly',
-  ships: 'Skibe',
-  energy: 'Energi',
-  roadtraffic: 'Vejhændelser',
-  airports: 'Lufthavne',
-  news: 'Nyheder',
-}
-
 export interface SearchResult {
   group: SearchGroup
   id: string
   primary: string
   secondary?: string
+  /** Set on source text that only exists in Danish. */
+  lang?: 'da'
+  secondaryLang?: 'da'
   statistic?: StatSelection
   emissions?: boolean
   /** A point or route that can be shown by DenmarkMapHandle.focus(). */
@@ -76,6 +69,9 @@ function matches(query: string, ...fields: (string | undefined)[]): boolean {
  * and never again while the modal is open.
  */
 export function useSearchIndex(query: string) {
+  const locale = useLocale()
+  const danish = useDanishSource()
+  const text = useText()
   const { live: flightsData } = useFlightTracking()
   const roads = useRoadTraffic()
   const roadTrafficData = roads.error ? undefined : roads.data
@@ -88,6 +84,7 @@ export function useSearchIndex(query: string) {
   })
 
   return useMemo(() => {
+    const { search: t, statistics: stat, metrics, map, shipTypes } = text
     const groups: Record<SearchGroup, SearchResult[]> = {
       cities: [],
       statistics: [],
@@ -104,32 +101,32 @@ export function useSearchIndex(query: string) {
 
     for (const city of CITIES) {
       if (groups.cities.length >= cap) break
-      if (!matches(query, city.name, city.name === 'København' ? 'Copenhagen Koebenhavn' : undefined)) continue
-      groups.cities.push({ group: 'cities', id: city.name, primary: city.name,
+      if (!matches(query, placeAliases(city.name), city.name === 'København' ? 'Koebenhavn' : undefined)) continue
+      groups.cities.push({ group: 'cities', id: city.name, primary: placeName(city.name, locale),
         target: { kind: 'point', lon: city.lon, lat: city.lat, zoom: 10 } })
     }
 
     if (isEmissionsQuery(query)) groups.statistics.push({
-      group: 'statistics', id: 'emissions', primary: 'Udledning af drivhusgasser',
-      secondary: 'Hele Danmark · Klima og miljø', emissions: true,
+      group: 'statistics', id: 'emissions', primary: stat.emissions,
+      secondary: stat.wholeCountry + ' · ' + stat.environment, emissions: true,
     })
     const stats = statisticResults(query || 'statistik', 'population', query ? cap : 3)
     for (const statistic of stats) {
       const { metric, code } = statistic
       groups.statistics.push({
         group: 'statistics', id: code + metric, statistic,
-        primary: code === country ? metrics[metric].label : areaName(code) + ' Kommune',
-        secondary: (code === country ? 'Hele landet' : metrics[metric].label) + ' · Danmarks Statistik',
+        primary: code === country ? metrics[metric].label : stat.municipalityName(areaName(code, locale)),
+        secondary: (code === country ? stat.country : metrics[metric].label) + ' · ' + stat.agency,
       })
     }
 
     for (const v of vehicles) {
       if (groups.transport.length >= cap) break
-      if (!matches(query, v.name, v.destination)) continue
+      if (!matches(query, v.name, vehicleName(v.name, 'en'), placeAliases(v.destination))) continue
       groups.transport.push({
         group: 'transport',
         id: v.jid,
-        primary: v.name,
+        primary: vehicleName(v.name, locale),
         secondary: v.destination || undefined,
         target: { kind: 'vehicle', jid: v.jid, lon: v.lon, lat: v.lat, name: v.name, type: v.type, destination: v.destination },
       })
@@ -138,14 +135,14 @@ export function useSearchIndex(query: string) {
     for (const a of flightsData?.aircraft ?? []) {
       if (groups.flights.length >= cap) break
       const route = a.routeMismatch ? null : a.route
-      if (!matches(query, a.callsign, route?.airline, route?.origin.name, route?.origin.iata, route?.destination.name, route?.destination.iata)) continue
+      if (!matches(query, a.callsign, route?.airline, placeAliases(route?.origin.name), route?.origin.iata, placeAliases(route?.destination.name), route?.destination.iata)) continue
       const routeLabel = route && route.origin.iata && route.destination.iata
-        ? `Typisk ${route.origin.iata} → ${route.destination.iata}`
+        ? text.flights.typical + route.origin.iata + ' → ' + route.destination.iata
         : undefined
       groups.flights.push({
         group: 'flights',
         id: a.id,
-        primary: a.callsign || 'Ukendt kaldesignal',
+        primary: a.callsign || text.flights.unknownCallsign,
         secondary: [route?.airline, routeLabel].filter(Boolean).join(' · ') || undefined,
         target: { kind: 'flight', id: a.id, lon: a.lon, lat: a.lat },
       })
@@ -154,9 +151,9 @@ export function useSearchIndex(query: string) {
     // Too many to suggest before anything is typed.
     if (query.trim().length > 1) for (const s of ships) {
       if (groups.ships.length >= cap) break
-      if (!matches(query, s.name)) continue
+      if (!matches(query, s.name, shipName(s.name, 'en'))) continue
       groups.ships.push({
-        group: 'ships', id: String(s.id), primary: s.name, secondary: shipType(s.type).label + (liveShips ? ' · Open Waters AIS, AISHub m.fl.' : ' · Optagelse · Søfartsstyrelsen'),
+        group: 'ships', id: String(s.id), primary: shipName(s.name, locale), secondary: shipTypes[shipType(s.type).type] + (liveShips ? t.liveShips : t.recordedShips),
         target: { kind: 'ship', id: s.id, lon: s.lon, lat: s.lat },
       })
     }
@@ -165,13 +162,13 @@ export function useSearchIndex(query: string) {
       if (groups.energy.length >= cap) break
       if (f.geometry.type !== 'Point') continue
       const p = f.properties as { name: string; capacity_mw: number; turbines: number; year: number }
-      if (!matches(query, p.name)) continue
+      if (!matches(query, p.name, siteName(p.name, 'en'))) continue
       const [lon, lat] = f.geometry.coordinates as [number, number]
       groups.energy.push({
         group: 'energy',
         id: p.name,
-        primary: p.name,
-        secondary: `Vindmøllepark · ${p.capacity_mw} MW · ${p.turbines} møller · ${p.year}`,
+        primary: siteName(p.name, locale),
+        secondary: `${map.windFarm} · ${p.capacity_mw} MW · ${map.turbines(p.turbines)} · ${p.year}`,
         target: { kind: 'turbine', lon, lat, props: p },
       })
     }
@@ -180,13 +177,13 @@ export function useSearchIndex(query: string) {
       if (groups.energy.length >= cap) break
       if (f.geometry.type !== 'Point') continue
       const p = f.properties as { name: string; capacity_mw: number; year: number | null }
-      if (!matches(query, p.name)) continue
+      if (!matches(query, p.name, siteName(p.name, 'en'))) continue
       const [lon, lat] = f.geometry.coordinates as [number, number]
       groups.energy.push({
         group: 'energy',
         id: p.name,
-        primary: p.name,
-        secondary: `Solcellepark · ${p.capacity_mw} MW${p.year ? ` · ${p.year}` : ''}`,
+        primary: siteName(p.name, locale),
+        secondary: `${map.solarPark} · ${p.capacity_mw} MW${p.year ? ` · ${p.year}` : ''}`,
         target: { kind: 'solar', lon, lat, props: p },
       })
     }
@@ -194,13 +191,16 @@ export function useSearchIndex(query: string) {
     for (const f of roadTrafficData?.data?.features ?? []) {
       if (groups.roadtraffic.length >= cap) break
       const { category, featureId, title, header, kommune, direction } = f.properties
-      if (!matches(query, title, header, kommune, direction)) continue
+      if (!matches(query, title, roadTitle(title, 'en').text, header, placeAliases(kommune), direction)) continue
+      const kind = roadTitle(title, locale)
       const [lon, lat] = f.geometry.coordinates
       groups.roadtraffic.push({
         group: 'roadtraffic',
         id: `${category}-${featureId}`,
-        primary: roadLocation(f.properties),
-        secondary: title || kommune || undefined,
+        primary: roadLocation(f.properties, locale),
+        lang: danish,
+        secondary: kind.text || kommune || undefined,
+        secondaryLang: kind.lang,
         target: { kind: 'road', lon, lat, props: { category, featureId } },
       })
     }
@@ -208,11 +208,11 @@ export function useSearchIndex(query: string) {
     for (const code of Object.keys(AIRPORTS) as (keyof typeof AIRPORTS)[]) {
       const a = AIRPORTS[code]
       if (groups.airports.length >= cap) break
-      if (!matches(query, a.name, a.iata)) continue
+      if (!matches(query, placeAliases(a.name), a.iata)) continue
       groups.airports.push({
         group: 'airports',
         id: a.iata,
-        primary: a.name,
+        primary: placeName(a.name, locale),
         secondary: a.iata,
         target: { kind: 'point', lon: a.lon, lat: a.lat, zoom: 12, label: code },
       })
@@ -225,11 +225,12 @@ export function useSearchIndex(query: string) {
         group: 'news',
         id: article.id,
         primary: article.title,
+        lang: danish,
         secondary: article.source,
         link: article.link,
       })
     }
 
     return groups
-  }, [query, vehiclesData, flightsData, roadTrafficData, newsData, ships, liveShips])
+  }, [query, vehiclesData, flightsData, roadTrafficData, newsData, ships, liveShips, locale, danish, text])
 }

@@ -136,6 +136,10 @@
   .layers .settings-trigger { width: 38px; }
   .map-navigation { bottom: calc(var(--bottom) + var(--dock-h) + 18px); }
 }
+/* Keep clear of the zoom buttons. */
+@media (min-width: 1151px) and (max-width: 1279px) and (min-height: 531px) {
+  .layers button { padding: 0 9px; gap: 5px; font-size: 13px; }
+}
 @media (min-width: 900px) and (max-width: 980px) and (min-height: 531px) {
   .layers button { padding-inline: 6px; gap: 4px; font-size: 12px; }
 }

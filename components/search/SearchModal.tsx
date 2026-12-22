@@ -4,7 +4,8 @@ import { useId, useMemo, useRef, useState } from 'react'
 import { Dialog } from '@base-ui/react/dialog'
 import { Train, Plane, Wind, AlertTriangle, MapPin, Newspaper, Search, Ship, X, ChartNoAxesColumn } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { useSearchIndex, GROUP_LABEL, type SearchGroup, type SearchResult } from './useSearchIndex'
+import { useDanishSource, useText } from '@/components/LocaleProvider'
+import { useSearchIndex, type SearchGroup, type SearchResult } from './useSearchIndex'
 
 const GROUP_ICON: Record<SearchGroup, React.ComponentType<{ size?: number; className?: string }>> = {
   cities: MapPin,
@@ -19,6 +20,8 @@ const GROUP_ICON: Record<SearchGroup, React.ComponentType<{ size?: number; class
 }
 
 const GROUP_ORDER: SearchGroup[] = ['cities', 'statistics', 'transport', 'flights', 'ships', 'energy', 'roadtraffic', 'airports', 'news']
+// Headlines and road descriptions are only written in Danish.
+const DANISH_GROUPS: SearchGroup[] = ['roadtraffic', 'news']
 
 interface Props {
   onClose: () => void
@@ -26,6 +29,8 @@ interface Props {
 }
 
 export function SearchModal({ onClose, onSelect }: Props) {
+  const { search: t, inDanish } = useText()
+  const danish = useDanishSource()
   const [query, setQuery] = useState('')
   const [activeIndex, setActiveIndex] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -62,7 +67,7 @@ export function SearchModal({ onClose, onSelect }: Props) {
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-50 bg-black/30" />
         <Dialog.Popup initialFocus={inputRef} className="search-panel glass">
-        <Dialog.Title className="sr-only">Søg på kortet</Dialog.Title>
+        <Dialog.Title className="sr-only">{t.title}</Dialog.Title>
         <div className="flex items-center gap-2 border-b border-border px-3.5 py-1.5">
           <Search size={18} className="text-muted-foreground shrink-0" />
           <input
@@ -76,18 +81,18 @@ export function SearchModal({ onClose, onSelect }: Props) {
             aria-expanded="true"
             aria-controls={resultsId}
             aria-activedescendant={highlighted >= 0 ? `${resultsId}-${highlighted}` : undefined}
-            aria-label="Søg"
-            placeholder="Søg by, kommune, nøgletal, tog, fly…"
+            aria-label={t.label}
+            placeholder={t.placeholder}
             className="w-full min-h-12 bg-transparent text-base outline-none placeholder:text-muted-foreground/70"
           />
-          <Dialog.Close className="icon-btn" aria-label="Luk søgning"><X size={18}/></Dialog.Close>
+          <Dialog.Close className="icon-btn" aria-label={t.close}><X size={18}/></Dialog.Close>
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto">
           {flat.length === 0 && (
-            <p role="status" className="px-3 py-6 text-center text-sm text-muted-foreground">Ingen resultater</p>
+            <p role="status" className="px-3 py-6 text-center text-sm text-muted-foreground">{t.none}</p>
           )}
-          <div className="p-1.5 pb-2" role="listbox" aria-label="Søgeresultater" id={resultsId}>
+          <div className="p-1.5 pb-2" role="listbox" aria-label={t.results} id={resultsId}>
             {flat.map((result, idx) => {
               const showHeader = idx === 0 || flat[idx - 1].group !== result.group
               const Icon = GROUP_ICON[result.group]
@@ -96,7 +101,7 @@ export function SearchModal({ onClose, onSelect }: Props) {
                 <div key={`${result.group}-${result.id}`} role="presentation">
                   {showHeader && (
                     <p aria-hidden="true" className="px-2.5 pt-2 pb-1 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
-                      {GROUP_LABEL[result.group]}
+                      {t.groups[result.group]}{danish && DANISH_GROUPS.includes(result.group) && ' · ' + inDanish}
                     </p>
                   )}
                   <button
@@ -113,11 +118,11 @@ export function SearchModal({ onClose, onSelect }: Props) {
                     )}
                   >
                     <Icon size={14} className="text-muted-foreground shrink-0" />
-                    <span className="sr-only">{GROUP_LABEL[result.group]} · </span>
+                    <span className="sr-only">{t.groups[result.group]} · </span>
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm text-foreground">{result.primary}</p>
+                      <p className="truncate text-sm text-foreground" lang={result.lang}>{result.primary}</p>
                       {result.secondary && (
-                        <p className="truncate text-xs text-muted-foreground">{result.secondary}</p>
+                        <p className="truncate text-xs text-muted-foreground" lang={result.secondaryLang}>{result.secondary}</p>
                       )}
                     </div>
                   </button>
@@ -128,9 +133,9 @@ export function SearchModal({ onClose, onSelect }: Props) {
         </div>
 
         <div className="hidden sm:flex shrink-0 items-center gap-3 border-t border-border px-3.5 py-1.5 text-[10px] text-muted-foreground">
-          <span><kbd className="rounded border border-border px-1 py-0.5">↑↓</kbd> naviger</span>
-          <span><kbd className="rounded border border-border px-1 py-0.5">Enter</kbd> vælg</span>
-          <span><kbd className="rounded border border-border px-1 py-0.5">Esc</kbd> luk</span>
+          <span><kbd className="rounded border border-border px-1 py-0.5">↑↓</kbd> {t.navigate}</span>
+          <span><kbd className="rounded border border-border px-1 py-0.5">Enter</kbd> {t.choose}</span>
+          <span><kbd className="rounded border border-border px-1 py-0.5">Esc</kbd> {t.dismiss}</span>
         </div>
         </Dialog.Popup>
       </Dialog.Portal>

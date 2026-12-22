@@ -8,6 +8,8 @@ import { areaName, missingColor, municipalities, statColor, statHeight, statNumb
 import { columnHeight, labelPoints, type Expression } from '@/lib/map/columns'
 import type { StatControls } from '@/lib/hooks/useStatistics'
 import type { observeViewport } from '@/lib/map/viewport'
+import { placeName } from '@/lib/i18n/source'
+import { useLocale, useText } from '@/components/LocaleProvider'
 
 interface Props extends StatControls {
   map: maplibregl.Map
@@ -38,6 +40,8 @@ function faded(color: string) {
 }
 
 export function MunicipalityLayer({ map, epoch, view, select, viewport, columns }: Props) {
+  const locale = useLocale()
+  const { statistics: t } = useText()
   const { data: shapes, error, mutate } = useSWR<GeoJSON.FeatureCollection>('/maps/kommuner.geojson', fetcher, {
     revalidateOnFocus: false, revalidateIfStale: false, errorRetryCount: 2,
   })
@@ -124,12 +128,12 @@ export function MunicipalityLayer({ map, epoch, view, select, viewport, columns 
       const under = String(event.features[0].properties.code)
       const { selection, series, index } = latest.current.view
       map.getCanvas().style.cursor = 'pointer'
-      const name = areaName(under)
+      const name = areaName(under, locale)
       if (under !== last) {
         map.setFilter(hover, ['==', ['get', 'code'], Number(under)])
         last = under
       }
-      const text = name + ' · ' + statNumber(selection.metric, series?.[under]?.[index])
+      const text = name + ' · ' + statNumber(selection.metric, series?.[under]?.[index], locale)
       popup.setLngLat(event.lngLat)
       if (popup.getElement()?.textContent !== text) popup.setText(text)
       if (!popup.isOpen()) popup.addTo(map)
@@ -165,7 +169,7 @@ export function MunicipalityLayer({ map, epoch, view, select, viewport, columns 
         }
       }
     }
-  }, [epoch, map, shapes, columns])
+  }, [epoch, map, shapes, columns, locale])
 
   useEffect(() => {
     if (!shapes || !map.style || !map.getLayer(area)) return
@@ -185,10 +189,10 @@ export function MunicipalityLayer({ map, epoch, view, select, viewport, columns 
       map.setPaintProperty(hover, 'fill-extrusion-height', columnHeight(share, tallest, 2))
     } else map.setPaintProperty(area, 'fill-color', color)
 
-    const values = new Map(rows.map((row, order) => [row.code, { order, value: statNumber(metric, row.value) }]))
+    const values = new Map(rows.map((row, order) => [row.code, { order, value: statNumber(metric, row.value, locale) }]))
     const labels = map.getSource(labelSource) as maplibregl.GeoJSONSource | undefined
     labels?.setData({ type: 'FeatureCollection', features: labelPoints(shapes).map(({ code, name, point }) => ({
-      type: 'Feature', geometry: { type: 'Point', coordinates: point }, properties: { code: Number(code), name, ...values.get(code) },
+      type: 'Feature', geometry: { type: 'Point', coordinates: point }, properties: { code: Number(code), name: placeName(name, locale), ...values.get(code) },
     })) })
 
     map.setFilter(label, ['!=', ['get', 'code'], Number(code)])
@@ -203,14 +207,15 @@ export function MunicipalityLayer({ map, epoch, view, select, viewport, columns 
     }
     raise()
     map.on('pitch', raise)
-    // Do not repeat its name for the town underneath.
+    // Do not repeat its name for the town underneath. The base map keeps the
+    // Danish name in `name`, whichever language it shows.
     for (const place of map.getStyle().layers) {
       if (place.type === 'symbol' && place['source-layer'] === 'place') {
         map.setPaintProperty(place.id, 'text-opacity', ['case', ['==', ['get', 'name'], areaName(code)], 0, 1])
       }
     }
     return () => { map.off('pitch', raise) }
-  }, [map, epoch, shapes, rows, metric, domain, columns, code])
+  }, [map, epoch, shapes, rows, metric, domain, columns, code, locale])
   useEffect(() => {
     if (!shapes || !map.style || !map.getLayer(active)) return
     map.setFilter(active, ['==', ['get', 'code'], Number(code)])
@@ -235,6 +240,6 @@ export function MunicipalityLayer({ map, epoch, view, select, viewport, columns 
   }, [code, view.focusRequest, map, viewport])
 
   return error && !shapes ? (
-    <button className="map-notice stat-retry glass" onClick={() => void mutate()}>Hent kommunegrænser igen</button>
+    <button className="map-notice stat-retry glass" onClick={() => void mutate()}>{t.retryBoundaries}</button>
   ) : null
 }

@@ -5,6 +5,8 @@ import type { Map } from 'maplibre-gl'
 import type { CityWeather } from '@/lib/hooks/useCityWeather'
 import { WeatherSymbol } from '@/components/dashboard/WeatherArt'
 import { formatNumber } from '@/lib/display'
+import { placeName } from '@/lib/i18n/source'
+import { useLocale, useText } from '@/components/LocaleProvider'
 
 interface Props {
   map: Map
@@ -14,6 +16,8 @@ interface Props {
 }
 
 export function CityMarkers({ map, cities, selected, onSelect }: Props) {
+  const locale = useLocale()
+  const t = useText().weather
   const container = useRef<HTMLDivElement>(null)
   // The twelve cities keep their order in the page, so choosing one never
   // moves elements around. At street zoom MapLibre shows individual stations.
@@ -54,10 +58,10 @@ export function CityMarkers({ map, cities, selected, onSelect }: Props) {
     <div className="city-pins" ref={container}>
       {visible.map(({ city, temperature, current, station }) => (
         <button key={city.name} data-current={selected === city.name} onClick={() => onSelect(city.name)}
-          title={station ? `Måling ved ${station.name} · DMI` : 'Prognose · MET Norway'}
-          aria-label={`Vejr i ${city.name}, ${formatNumber(temperature, 1)} grader`}>
+          title={station ? t.measuredAt(station.name) : t.forecastFrom}
+          aria-label={t.pin(placeName(city.name, locale), formatNumber(temperature, 1, locale))}>
           <span className="pin-reading"><WeatherSymbol symbol={current?.symbol} size={23} />{Math.round(temperature!)}°</span>
-          <span className="pin-name">{city.name}</span>
+          <span className="pin-name">{placeName(city.name, locale)}</span>
         </button>
       ))}
     </div>

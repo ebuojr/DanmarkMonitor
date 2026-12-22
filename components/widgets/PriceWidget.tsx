@@ -5,6 +5,7 @@ import { usePrices } from '@/lib/hooks/usePrices'
 import { formatNumber, timeLabel } from '@/lib/display'
 import type { PriceData } from '@/lib/types/prices'
 import { WidgetError, WidgetSkeleton } from '@/components/ui/widget-state'
+import { useLocale, useText } from '@/components/LocaleProvider'
 
 type Zone = 'dk1' | 'dk2'
 
@@ -52,13 +53,15 @@ export function PriceGraph({ data, zone, index }: { data: PriceData; zone: Zone;
 }
 
 export function PriceWidget({ initialZone }: { initialZone: Zone }) {
+  const locale = useLocale()
+  const t = useText().prices
   const { data: response, error, isLoading } = usePrices()
   const [zone, setZone] = useState<Zone>(initialZone)
   const [chosen, setChosen] = useState<string | null>(null)
   const data = response?.data
 
   if (isLoading) return <WidgetSkeleton lines={4} />
-  if (error || !data?.series?.length) return <WidgetError label="Elpriser er ikke tilgængelige lige nu" />
+  if (error || !data?.series?.length) return <WidgetError label={t.unavailable} />
 
   const { min, max } = plot(data, zone)
   const currentIndex = data.series.findIndex(p => p.startUTC === data.current?.startUTC)
@@ -69,21 +72,21 @@ export function PriceWidget({ initialZone }: { initialZone: Zone }) {
   const duplicate = point && data.series.some((p, i) => i !== index && p.hourDK === point.hourDK)
   return (
     <div className="detail-block">
-      <div className="segments" role="group" aria-label="Prisområde">
-        <button aria-pressed={zone === 'dk1'} onClick={() => setZone('dk1')}>DK1 · Vest</button>
-        <button aria-pressed={zone === 'dk2'} onClick={() => setZone('dk2')}>DK2 · Øst</button>
+      <div className="segments" role="group" aria-label={t.zone}>
+        <button aria-pressed={zone === 'dk1'} onClick={() => setZone('dk1')}>{t.west}</button>
+        <button aria-pressed={zone === 'dk2'} onClick={() => setZone('dk2')}>{t.east}</button>
       </div>
       <div className="price-detail-head">
-        <span><strong>{formatNumber(point?.[zone], 2)}</strong> øre/kWh</span>
-        {time && <span>{index === currentIndex ? 'Nu · ' : ''}{time}
+        <span><strong>{formatNumber(point?.[zone], 2, locale)}</strong> øre/kWh</span>
+        {time && <span>{index === currentIndex ? t.now : ''}{time}
           {duplicate && point.startUTC && <small> ({point.startUTC.slice(11, 16)} UTC)</small>}</span>}
       </div>
-      {!point && <p className="subtle">Prisen mangler for dette kvarter.</p>}
+      {!point && <p className="subtle">{t.quarterMissing}</p>}
       <div className="interactive-chart">
         <PriceGraph data={data} zone={zone} index={index} />
         <input type="range" min={0} max={data.series.length - 1} value={Math.max(index, 0)}
-          aria-label="Tidspunkt for spotpris"
-          aria-valuetext={point ? `${time}, ${formatNumber(point[zone], 2)} øre pr. kilowatttime` : 'Pris mangler'}
+          aria-label={t.slider}
+          aria-valuetext={point ? t.sliderValue(time ?? '', formatNumber(point[zone], 2, locale)) : t.missing}
           onChange={event => setChosen(data.series?.[event.target.valueAsNumber]?.startUTC ?? null)} />
       </div>
       <div className="chart-axis">
@@ -94,12 +97,12 @@ export function PriceWidget({ initialZone }: { initialZone: Zone }) {
         })}<span>24</span>
       </div>
       <div className="chart-info">
-        <span>{Number.isFinite(min) ? `Lav ${formatNumber(min, 2)} · Høj ${formatNumber(max, 2)}` : 'Ingen priser'}</span>
-        <button className="text-action" onClick={() => setChosen(null)}>Vis nu</button>
+        <span>{Number.isFinite(min) ? t.range(formatNumber(min, 2, locale), formatNumber(max, 2, locale)) : t.none}</span>
+        <button className="text-action" onClick={() => setChosen(null)}>{t.showNow}</button>
       </div>
-      <p className="subtle">Spotpris pr. kvarter uden moms, afgifter og tariffer. Træk i grafen for at se et tidspunkt.</p>
-      {data.partial && <p className="attention">Nogle kvarterer mangler.</p>}
-      <p className="source">Energinet · Hentet {timeLabel(data.updatedAt)}</p>
+      <p className="subtle">{t.explanation}</p>
+      {data.partial && <p className="attention">{t.partial}</p>}
+      <p className="source">{t.source(timeLabel(data.updatedAt))}</p>
     </div>
   )
 }

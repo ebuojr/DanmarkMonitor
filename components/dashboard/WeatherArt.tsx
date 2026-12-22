@@ -3,9 +3,10 @@
 import { useEffect, useRef } from 'react'
 import { Cloud, CloudDrizzle, CloudFog, CloudLightning, CloudMoon, CloudRain, CloudSnow, CloudSun, Moon, Sun, Thermometer } from 'lucide-react'
 import { describeWeather } from '@/lib/forecast'
+import { useLocale } from '@/components/LocaleProvider'
 
 export function WeatherSymbol({ symbol = '', size = 25 }: { symbol?: string; size?: number }) {
-  const name = describeWeather(symbol)
+  const name = describeWeather(symbol, useLocale())
   const night = symbol.endsWith('_night')
   const Icon = !name ? Thermometer : symbol.includes('thunder') ? CloudLightning
     : symbol.includes('snow') || symbol.includes('sleet') ? CloudSnow

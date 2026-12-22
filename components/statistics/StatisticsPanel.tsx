@@ -3,12 +3,17 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowDownWideNarrow, ArrowUpWideNarrow, ArrowUpRight, ChevronRight, Leaf, MapPin, Search, X } from 'lucide-react'
 import type { StatControls, StatView } from '@/lib/hooks/useStatistics'
-import { areaName, country, isEmissionsQuery, isEnvironment, metrics, periodLabel, statColor, statNumber, statisticResults } from '@/lib/statistics'
-import { formatNumber } from '@/lib/display'
+import { areaName, country, isEmissionsQuery, isEnvironment, periodLabel, statColor, statNumber, statisticResults } from '@/lib/statistics'
+import { formatNumber, longDateLabel } from '@/lib/display'
+import { placeName } from '@/lib/i18n/source'
+import { useLocale, useText } from '@/components/LocaleProvider'
+import { Linked } from '@/components/ui/linked'
 import { ClimateCounter, StatCounter } from './StatCounter'
 import { MetricPicker, StatCaption, StatKey } from './StatisticsControls'
 
 function StatSearch({ view, select }: StatControls) {
+  const locale = useLocale()
+  const { statistics: t, metrics } = useText()
   const [query, setQuery] = useState('')
   const entries = statisticResults(query, view.selection.metric)
   const emissions = isEmissionsQuery(query)
@@ -26,21 +31,21 @@ function StatSearch({ view, select }: StatControls) {
     <div className="stat-search">
       <form role="search" onSubmit={event => { event.preventDefault(); if (emissions) showClimate(); else choose(0) }}>
         <Search size={16}/>
-        <input aria-label="Søg kommune eller nøgletal" enterKeyHint="search" autoComplete="off" type="text"
-          placeholder="Søg kommune eller nøgletal" value={query} onChange={event => setQuery(event.target.value)}
+        <input aria-label={t.search} enterKeyHint="search" autoComplete="off" type="text"
+          placeholder={t.search} value={query} onChange={event => setQuery(event.target.value)}
           onKeyDown={event => {
             if (event.key === 'Escape' && query) { event.preventDefault(); event.stopPropagation(); setQuery('') }
           }}/>
-        {query && <button type="button" aria-label="Ryd søgning" onClick={() => setQuery('')}><X size={16}/></button>}
+        {query && <button type="button" aria-label={t.clear} onClick={() => setQuery('')}><X size={16}/></button>}
       </form>
       {query.trim() && <div className="stat-search-results">
         {emissions && <button onClick={showClimate}>
-          <Leaf size={16}/><span>Udledning af drivhusgasser<small>Hele Danmark · Klima og miljø</small></span><ChevronRight size={16}/>
+          <Leaf size={16}/><span>{t.emissions}<small>{t.wholeCountry} · {t.environment}</small></span><ChevronRight size={16}/>
         </button>}
-        {!emissions && !entries.length && <p role="status">Ingen resultater. Prøv fx “Billund” eller “ledighed”.</p>}
+        {!emissions && !entries.length && <p role="status">{t.noResults}</p>}
         {entries.map(({ code, metric }, i) => <button key={code + metric} onClick={() => choose(i)}>
-          <MapPin size={16}/><span>{code === country ? metrics[metric].label : areaName(code)}
-            <small>{code === country ? 'Hele landet' : 'Kommune ' + code + ' · ' + metrics[metric].label}</small>
+          <MapPin size={16}/><span>{code === country ? metrics[metric].label : areaName(code, locale)}
+            <small>{code === country ? t.country : t.municipality(code) + ' · ' + metrics[metric].label}</small>
           </span><ChevronRight size={16}/>
         </button>)}
       </div>}
@@ -49,6 +54,8 @@ function StatSearch({ view, select }: StatControls) {
 }
 
 function Trend({ view, select }: StatControls) {
+  const locale = useLocale()
+  const t = useText().statistics
   const { data, series, selection, first, latest, index, period, value } = view
   const { metric, code } = selection
   const id = useId()
@@ -65,9 +72,9 @@ function Trend({ view, select }: StatControls) {
   // These are four separate surveys, not an annual time series.
   if (data.table === 'AREALDK2') {
     const max = Math.max(1, ...numbers)
-    return <div className="stat-surveys" role="group" aria-label="Opgørelsesår på kortet">
+    return <div className="stat-surveys" role="group" aria-label={t.surveyYear}>
       {points.map((number, i) => <button key={data.periods[first + i]} aria-pressed={first + i === index} onClick={() => change(first + i)}>
-        <b>{statNumber(metric, number)}</b>
+        <b>{statNumber(metric, number, locale)}</b>
         <i style={{ height: (number ?? 0) * 32 / max + 'px' }} aria-hidden/>
         <span>{data.periods[first + i]}</span>
       </button>)}
@@ -86,48 +93,51 @@ function Trend({ view, select }: StatControls) {
           <path d={'M' + x(index - first) + ' 2v70'} stroke="currentColor" strokeDasharray="2 2"/>
           <circle cx={x(index - first)} cy={value == null ? 37 : y(value)} fill={value == null ? 'var(--surface)' : 'currentColor'} stroke={value == null ? 'currentColor' : 'var(--surface)'} strokeWidth="2" r="5"/>
         </svg>
-        <input type="range" min={first} max={latest} step={1} value={index} aria-label="Periode på kortet"
-          aria-valuetext={periodLabel(metric, period) + ' · ' + statNumber(metric, value)}
+        <input type="range" min={first} max={latest} step={1} value={index} aria-label={t.periodOnMap}
+          aria-valuetext={periodLabel(metric, period, false, locale) + ' · ' + statNumber(metric, value, locale)}
           onChange={event => change(event.currentTarget.valueAsNumber)}/>
       </div>
       <div className="trend-axis">
-        <button onClick={() => change(first)}>{periodLabel(metric, data.periods[first], true)}</button>
-        <span>Træk for at skifte</span>
-        <button onClick={() => change(latest)}>{index === latest ? periodLabel(metric, data.periods[latest], true) : 'Nyeste tal'}</button>
+        <button onClick={() => change(first)}>{periodLabel(metric, data.periods[first], true, locale)}</button>
+        <span>{t.drag}</span>
+        <button onClick={() => change(latest)}>{index === latest ? periodLabel(metric, data.periods[latest], true, locale) : t.newest}</button>
       </div>
     </div>
   )
 }
 
 function YearChange({ view }: { view: StatView }) {
+  const locale = useLocale()
+  const { statistics: t, metrics } = useText()
   const { value, previous, definition } = view
+  const { unit: own } = metrics[view.selection.metric]
   if (value == null || previous == null) return null
   const delta = value - previous
-  const unit = definition.unit === ' %' ? ' procentpoint' : definition.unit
-  const interval = view.data?.table === 'AREALDK2' ? ' siden ' + view.data.periods[view.index - 1] : ' på ét år'
-  return <span className="stat-change">{delta > 0 ? '+' : ''}{formatNumber(delta, definition.decimals)}{unit}{interval}</span>
+  const unit = own.trim() === '%' ? t.percentagePoints : own
+  const interval = view.data?.table === 'AREALDK2' ? t.since(view.data.periods[view.index - 1]) : t.inOneYear
+  return <span className="stat-change">{delta > 0 ? '+' : ''}{formatNumber(delta, definition.decimals, locale)}{unit}{interval}</span>
 }
 
 function Sources({ view }: { view: StatView }) {
-  const { definition: { table, explanation }, data } = view
+  const locale = useLocale()
+  const { statistics: t, metrics } = useText()
+  const { definition: { table }, data } = view
   return (
     <details className="stat-sources">
-      <summary>Danmarks Statistik · {table} <span>Om tallene</span></summary>
-      <p>{explanation}</p>
-      {data && <p>Udgivet {new Date(data.updatedAt).toLocaleDateString('da-DK', {
-        timeZone: 'Europe/Copenhagen', dateStyle: 'long',
-      })}. {table === 'BEV22' && 'Landstallet omfatter også Christiansø.'}</p>}
-      <p><a href={'https://www.statistikbanken.dk/' + table} target="_blank" rel="noopener noreferrer">
-        Åbn tabellen i Statistikbanken <ArrowUpRight size={13}/>
+      <summary>{t.agency} · {table} <span>{t.about}</span></summary>
+      <p>{metrics[view.selection.metric].explanation}</p>
+      {data && <p>{t.published(longDateLabel(data.updatedAt, locale))}{table === 'BEV22' && t.christianso}</p>}
+      <p><a href={t.tableUrl + table} target="_blank" rel="noopener noreferrer">
+        {t.openTable} <ArrowUpRight size={13}/>
       </a></p>
-      <p>Forenklede kommunegrænser fra <a href="https://datafordeler.dk/vejledning/brugervilkaar/kds-geografiske-data/"
-        target="_blank" rel="noopener noreferrer">Klimadatastyrelsen, DAGI</a>. Data og kort er bearbejdet under
-        {' '}<a href="https://creativecommons.org/licenses/by/4.0/deed.da" rel="noopener noreferrer" target="_blank">CC BY 4.0</a>.</p>
+      <p><Linked text={t.boundaries} to={['https://datafordeler.dk/vejledning/brugervilkaar/kds-geografiske-data/', t.licenceUrl]}/></p>
     </details>
   )
 }
 
 function Ranking({ view, select }: StatControls) {
+  const locale = useLocale()
+  const t = useText().statistics
   const [ascending, setAscending] = useState(false)
   const { selection, rows } = view
   const { code, metric } = selection
@@ -136,16 +146,16 @@ function Ranking({ view, select }: StatControls) {
   return (
     <section className="stat-ranking">
       <div>
-        <h3>Kommuner <span>{rows.length}</span></h3>
-        <button onClick={() => setAscending(old => !old)} aria-label={ascending ? 'Vis højeste først' : 'Vis laveste først'}>
-          {ascending ? 'Laveste først' : 'Højeste først'} {ascending ? <ArrowUpWideNarrow size={16}/> : <ArrowDownWideNarrow size={16}/>}
+        <h3>{t.municipalities} <span>{rows.length}</span></h3>
+        <button onClick={() => setAscending(old => !old)} aria-label={ascending ? t.showHighest : t.showLowest}>
+          {ascending ? t.lowestFirst : t.highestFirst} {ascending ? <ArrowUpWideNarrow size={16}/> : <ArrowDownWideNarrow size={16}/>}
         </button>
       </div>
       {ordered.map(row => {
         return <button key={row.code} aria-pressed={row.code === code} onClick={() => select({ ...selection, code: row.code }, true)}>
           <small>{row.value == null ? '–' : ranks.get(row.value)}</small>
           <i aria-hidden style={{ backgroundColor: statColor(metric, row.value) }}/>
-          <span>{row.name}</span><b>{statNumber(metric, row.value)}</b><ChevronRight size={14}/>
+          <span>{placeName(row.name, locale)}</span><b>{statNumber(metric, row.value, locale)}</b><ChevronRight size={14}/>
         </button>
       })}
     </section>
@@ -153,6 +163,8 @@ function Ranking({ view, select }: StatControls) {
 }
 
 export function StatisticsPanel({ view, select }: StatControls) {
+  const locale = useLocale()
+  const t = useText().statistics
   const { selection, value, series, error, index, rows } = view
   const { metric, code } = selection
   const top = useRef<HTMLDivElement>(null)
@@ -164,32 +176,32 @@ export function StatisticsPanel({ view, select }: StatControls) {
   const rank = value == null ? null : rows.findIndex(row => row.value === value) + 1
   return (
     <div ref={top} className="stat-panel" data-climate={climate}>
-      <div className="stat-topics" role="group" aria-label="Statistikemne">
-        <button aria-pressed={!climate} onClick={() => !climate || select({ code, metric: 'population' })}>Samfund</button>
-        <button aria-pressed={climate} onClick={() => climate || select({ code, metric: 'forest' })}><Leaf size={15}/>Klima og miljø</button>
+      <div className="stat-topics" role="group" aria-label={t.topics}>
+        <button aria-pressed={!climate} onClick={() => !climate || select({ code, metric: 'population' })}>{t.society}</button>
+        <button aria-pressed={climate} onClick={() => climate || select({ code, metric: 'forest' })}><Leaf size={15}/>{t.environmentTab}</button>
       </div>
       <StatSearch view={view} select={select}/>
       {climate && <ClimateCounter/>}
       <MetricPicker view={view} select={select}/>
       <div className="stat-focus">
         <div className="stat-area">
-          <h3>{areaName(code)}</h3>
-          {code !== country && <button onClick={() => select({ ...selection, code: country }, true)}>Hele landet</button>}
+          <h3>{areaName(code, locale)}</h3>
+          {code !== country && <button onClick={() => select({ ...selection, code: country }, true)}>{t.country}</button>}
         </div>
         {series ? <>
-          <strong>{statNumber(metric, value)}</strong>
+          <strong>{statNumber(metric, value, locale)}</strong>
           <p className="stat-period"><StatCaption view={view}/></p>
           <YearChange view={view}/>
           {code !== country && <div className="stat-compare">
-            <span>Danmark <b>{statNumber(metric, series[country][index])}</b></span>
-            {rank ? <span>Nr. {rank} af {available}</span> : <span>Tal mangler</span>}
+            <span>{t.denmark} <b>{statNumber(metric, series[country][index], locale)}</b></span>
+            {rank ? <span>{t.rank(rank, available)}</span> : <span>{t.noFigure}</span>}
           </div>}
           <Trend view={view} select={select}/>
           <StatKey metric={metric}/>
-          {available < rows.length && <p className="stat-missing">Grå felter · Tal mangler for {rows.length - available} kommuner</p>}
-        </> : !error && <p role="status">Henter tal fra Statistikbanken…</p>}
+          {available < rows.length && <p className="stat-missing">{t.greyAreas(rows.length - available)}</p>}
+        </> : !error && <p role="status">{t.loadingTable}</p>}
         {error && <button className="wide-action" onClick={view.retry}>
-          {series ? 'Viser tidligere tal. Opdater igen' : 'Tal utilgængelige. Prøv igen'}
+          {series ? t.showingOld : t.unavailable}
         </button>}
       </div>
       <Sources view={view}/>

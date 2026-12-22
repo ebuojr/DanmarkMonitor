@@ -49,12 +49,13 @@ html:root.dark { --logo-signal: #ff4650; }
   margin-left: auto; padding: 1px 7px; border-radius: 7px; background: var(--glass-pressed);
   font: 500 11px/18px var(--taste-sans);
 }
+.language-link { justify-content: center; min-width: 50px; }
 .local-clock { font-variant-numeric: tabular-nums; }
 .local-clock span { color: var(--glass-label); }
 .monitor[data-collapsed=true] .map-actions { left: calc(var(--left) + 312px); }
 
 @media (hover: hover) and (pointer: fine) {
-  .map-actions > button:hover, .map-actions > button[data-popup-open] { background-color: var(--glass-heavy); color: var(--glass-text); }
+  .map-actions > :is(button, a):hover, .map-actions > button[data-popup-open] { background-color: var(--glass-heavy); color: var(--glass-text); }
   .live-status:hover { background: var(--glass-pressed); }
 }
 @media (min-width: 900px) and (max-width: 1130px) {
@@ -82,6 +83,8 @@ html:root.dark { --logo-signal: #ff4650; }
     -webkit-backdrop-filter: none; backdrop-filter: none;
   }
   .map-actions > .style-launch > span { display: none; }
+  /* Here the language is in the map settings and the overview. */
+  .map-actions > .language-link { display: none; }
   .map-actions > .style-launch[data-popup-open], .topbar button:active { background-color: var(--glass-pressed); }
 }
 @media (max-height: 530px) and (orientation: landscape) {
