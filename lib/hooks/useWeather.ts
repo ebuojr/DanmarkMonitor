@@ -4,8 +4,9 @@ import { fetcher } from './fetcher'
 
 export function useWeather() {
   return useSWR<WeatherResponse>('/api/weather', fetcher, {
-    refreshInterval: 10 * 60 * 1000,
-    revalidateOnFocus: false,
-    dedupingInterval: 9 * 60 * 1000,
+    refreshInterval: 120_000,
+    revalidateOnFocus: true,
+    focusThrottleInterval: 10_000,
+    dedupingInterval: 10_000,
   })
 }

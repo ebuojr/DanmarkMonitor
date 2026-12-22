@@ -47,7 +47,7 @@ export async function GET(request: Request) {
     console.error('[api/transport/journey]', error)
     return NextResponse.json(
       { data: null, error: 'Upstream fetch failed', updatedAt },
-      { status: 500 }
+      { status: 502 }
     )
   }
 }

@@ -1,10 +1,8 @@
 'use client'
 
 import { useState } from 'react'
-import { AlertTriangle, Plane, X } from 'lucide-react'
-import { Card, CardContent, CardHeader } from '@/components/ui/card'
-import { Separator } from '@/components/ui/separator'
-import { Badge } from '@/components/ui/badge'
+import { formatNumber, timeLabel } from '@/lib/display'
+import { LocateFixed, Plane, Route, X } from 'lucide-react'
 import { CollapseChevron } from '@/components/map/CollapseChevron'
 import type { FlightRoute, RouteAirport } from '@/lib/types/flights'
 
@@ -14,9 +12,12 @@ interface Props {
   route: FlightRoute | null
   /** Plane is far off the typical route's path — data likely stale. */
   routeMismatch?: boolean
+  updatedAt?: string | number
   alt: number
   speed: number
   onClose: () => void
+  onLocate: () => void
+  onRoute: () => void
 }
 
 function airportLabel(a: RouteAirport): string {
@@ -24,56 +25,38 @@ function airportLabel(a: RouteAirport): string {
   return a.iata ? `${place} (${a.iata})` : place
 }
 
-export function FlightPanel({ callsign, route, routeMismatch, alt, speed, onClose }: Props) {
+export function FlightPanel({ callsign, route, routeMismatch, updatedAt, alt, speed, onClose, onLocate, onRoute }: Props) {
   const [open, setOpen] = useState(true)
+  const knownRoute = route && !routeMismatch ? route : null
   return (
-    <Card className="w-72 max-w-[calc(100vw-1.5rem)] shadow-lg gap-0 py-0">
-      <CardHeader className="px-3 py-2.5 border-b border-border/60 bg-muted/30 rounded-t-xl">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <Plane size={14} className="text-pink-400 shrink-0" />
-            <span className="text-sm font-semibold text-foreground truncate">{callsign}</span>
+    <article className="map-detail board-detail" aria-label="Valgt fly">
+      <header>
+        <Plane size={17} />
+        <b>{callsign}</b>
+        <span className="signal-tag">LIVE</span>
+        <CollapseChevron open={open} onToggle={() => setOpen(o => !o)} />
+        <button className="icon-btn" onClick={onClose} aria-label="Luk flydetaljer"><X size={18}/></button>
+      </header>
+      {open && <>
+        <div className="route-info">
+          {knownRoute ? <>
+            <h3>{knownRoute.origin.iata || airportLabel(knownRoute.origin)} → {knownRoute.destination.iata || airportLabel(knownRoute.destination)}</h3>
+            <p className="subtle">Typisk rute · {airportLabel(knownRoute.origin)} → {airportLabel(knownRoute.destination)}</p>
+          </> : <p className="subtle">{routeMismatch
+            ? 'Positionen afviger fra den typiske rute. Ruten kan ikke bekræftes.'
+            : 'Ruten er ikke oplyst.'}</p>}
+          {knownRoute?.airline && <p>{knownRoute.airline}</p>}
+          <div className="flight-readings">
+            <div><small>Højde</small><b>{formatNumber(alt)} ft</b></div>
+            <div><small>Hastighed</small><b>{formatNumber(speed * 1.852)} km/t</b></div>
           </div>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <CollapseChevron open={open} onToggle={() => setOpen((o) => !o)} />
-            <button onClick={onClose} className="text-muted-foreground hover:text-foreground transition-colors">
-              <X size={13} />
-            </button>
-          </div>
+          <p className="source">adsb.lol · {timeLabel(updatedAt)}{knownRoute && ' · Rute fra adsbdb'}</p>
         </div>
-        {open && route?.airline && (
-          <div className="flex items-center gap-2 mt-1.5 flex-wrap">
-            <Badge variant="secondary">{route.airline}</Badge>
-          </div>
-        )}
-      </CardHeader>
-
-      {open && <Separator />}
-
-      {open && (
-      <CardContent className="px-3 py-2.5 flex flex-col gap-2">
-        {route && (
-          <div className="flex flex-col gap-1">
-            {/* adsbdb serves the callsign's usual filed route, not the live
-                flight plan — label it as such rather than presenting it as
-                authoritative. */}
-            <p className="text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">Typisk rute</p>
-            <div className="flex items-center gap-2 text-xs">
-              <span className="min-w-0 flex-1 text-foreground/90 truncate">{airportLabel(route.origin)}</span>
-              <Plane size={12} className="text-pink-400 shrink-0 rotate-90" />
-              <span className="min-w-0 flex-1 text-foreground/90 truncate text-right">{airportLabel(route.destination)}</span>
-            </div>
-            {routeMismatch && (
-              <p className="flex items-center gap-1 text-[10px] text-amber-400">
-                <AlertTriangle size={11} className="shrink-0" />
-                Afviger fra flyets position – ruten er muligvis forældet
-              </p>
-            )}
-          </div>
-        )}
-        <p className="text-muted-foreground text-xs">{Math.round(alt)} ft &middot; {Math.round(speed)} kn</p>
-      </CardContent>
-      )}
-    </Card>
+        <div className="route-actions">
+          <button onClick={onLocate}><LocateFixed size={15}/>Find fly</button>
+          {knownRoute && <button onClick={onRoute}><Route size={15}/>Vis typisk rute</button>}
+        </div>
+      </>}
+    </article>
   )
 }

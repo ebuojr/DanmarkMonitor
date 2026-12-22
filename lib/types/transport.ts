@@ -1,4 +1,4 @@
-export type VehicleType = 'ic' | 'regional' | 'stog' | 'metro' | 'bus' | 'other'
+export type VehicleType = 'ic' | 'regional' | 'stog' | 'metro' | 'bus' | 'ferry' | 'other'
 
 export interface Vehicle {
   id: string
@@ -12,6 +12,10 @@ export interface Vehicle {
 
 export interface VehicleData {
   vehicles: Vehicle[]
+  partial?: boolean
+  railAvailable?: boolean
+  roadAvailable?: boolean
+  capped?: boolean
   updatedAt: string
 }
 

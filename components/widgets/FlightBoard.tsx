@@ -1,116 +1,114 @@
 'use client'
 
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
+import { ChevronRight, MapPin, Plane, PlaneLanding, PlaneTakeoff } from 'lucide-react'
 import { useAirportBoard } from '@/lib/hooks/useAirportBoard'
+import { useFlightTracking } from '@/lib/hooks/useFlightTracking'
+import { dateLabel, formatNumber, timeLabel } from '@/lib/display'
+import { AIRPORTS, matchBoardFlight, scheduledRoute } from '@/lib/flightNavigation'
+import { boardKey, expectedDay, gateLabel, localTime } from '@/lib/boardDisplay'
 import type { AirportCode } from '@/lib/types/flights'
-import { ScrollArea } from '@/components/ui/scroll-area'
-import { cn } from '@/lib/utils'
+import type { FocusTarget } from '@/components/map/DenmarkMap'
 import { WidgetSkeleton, WidgetError } from '@/components/ui/widget-state'
 
-const AIRPORTS: { id: AirportCode; label: string }[] = [
-  { id: 'CPH', label: 'CPH' },
-  { id: 'BLL', label: 'BLL' },
-  { id: 'AAR', label: 'AAR' },
-]
-
-const DIRECTIONS: { id: 'D' | 'A'; label: string }[] = [
-  { id: 'D', label: 'Afgange' },
-  { id: 'A', label: 'Ankomster' },
-]
-
-// Times come from different upstreams in different shapes: CPH sends ISO
-// datetimes, BLL/AAR send bare "HH:MM" strings already in Danish local time.
-// Explicit timeZone so a viewer outside Denmark still sees airport-local
-// times rather than their own.
-function formatTime(value: string): string {
-  if (!value.includes('T')) return value
-  return new Date(value).toLocaleTimeString('da-DK', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Copenhagen' })
+interface Props {
+  onFocus: (target: FocusTarget) => void
+  activeTarget: FocusTarget | null
+  onClear: () => void
 }
 
-function PillGroup<T extends string>({
-  options,
-  value,
-  onChange,
-}: {
-  options: { id: T; label: string }[]
-  value: T
-  onChange: (id: T) => void
-}) {
+export function FlightBoard({ onFocus, activeTarget, onClear }: Props) {
+  const selected = activeTarget?.kind === 'board' ? activeTarget.selection : null
+  const [airport, setAirport] = useState<AirportCode>(
+    selected?.airport ?? (activeTarget?.kind === 'point' && activeTarget.label || 'CPH'))
+  const [direction, setDirection] = useState<'A' | 'D'>(selected?.direction ?? 'D')
+  const [airborne, setAirborne] = useState(activeTarget?.kind === 'flight')
+  const [query, setQuery] = useState('')
+  const { live, now, loading } = useFlightTracking()
+  const { data, isLoading, error } = useAirportBoard(airport, direction, !airborne)
+  const board = data?.data
+  const match = (text: string) => text.toLowerCase().replace(/\s/g, '').includes(query.toLowerCase().replace(/\s/g, ''))
+  const planes = live?.aircraft.filter(a => {
+    const route = a.routeMismatch ? null : a.route
+    return match([a.callsign, route?.origin.iata, route?.destination.iata, route?.airline].join(' '))
+  })
+    .sort((a, b) => a.callsign.localeCompare(b.callsign, 'da')) ?? []
+  const flights = board?.flights.filter(f => match([f.flightNo, f.city, f.airline, f.otherIata, ...f.flightAliases ?? []].join(' '))) ?? []
+  const switchView = () => { setQuery(''); onClear() }
+  const station = AIRPORTS[airport]
   return (
-    <div className="flex items-center gap-0.5 rounded-md border border-border bg-muted p-0.5 w-fit">
-      {options.map(({ id, label }) => (
-        <button
-          key={id}
-          onClick={() => onChange(id)}
-          className={cn(
-            'rounded px-2 py-0.5 text-xs font-medium transition-colors',
-            value === id
-              ? 'bg-background text-foreground shadow-sm'
-              : 'text-muted-foreground hover:text-foreground'
-          )}
-        >
-          {label}
+    <div className="detail-block flight-browser">
+      <div className="segments" role="group" aria-label="Flyvisning">
+        <button aria-pressed={!airborne} onClick={() => { switchView(); setAirborne(false) }}>Flytavle</button>
+        <button aria-pressed={airborne} onClick={() => { switchView(); setAirborne(true) }}>
+          I luften{live && ' · ' + live.aircraft.length}
         </button>
-      ))}
-    </div>
-  )
-}
-
-export function FlightBoard() {
-  const [airport, setAirport] = useState<AirportCode>('CPH')
-  const [direction, setDirection] = useState<'A' | 'D'>('D')
-  const { data, isLoading, error } = useAirportBoard(airport, direction)
-  // Narrowed const so the flights.map callback below keeps the non-null type.
-  const board = data?.data ?? null
-
-  return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <PillGroup options={AIRPORTS} value={airport} onChange={setAirport} />
-        <PillGroup options={DIRECTIONS} value={direction} onChange={setDirection} />
       </div>
-
-      {isLoading ? (
-        <WidgetSkeleton lines={3} />
-      ) : error || !board ? (
-        <WidgetError label="Flydata utilgængelig" />
-      ) : !board.flights.length ? (
-        <p className="text-xs text-muted-foreground">Ingen fly i vinduet</p>
-      ) : (
-        <ScrollArea className="h-56">
-          <ul className="space-y-2 pr-2">
-            {board.flights.map((f, i) => (
-              <li key={`${f.flightNo}-${f.scheduled}-${i}`} className="flex items-start justify-between gap-2 text-xs">
-                <div className="font-mono tabular-nums shrink-0">
-                  {f.delayed ? (
-                    <div className="flex items-center gap-1.5">
-                      <span className="line-through text-muted-foreground">{formatTime(f.scheduled)}</span>
-                      <span className="text-red-400">{formatTime(f.expected)}</span>
-                    </div>
-                  ) : (
-                    <span className="text-foreground">{formatTime(f.expected)}</span>
-                  )}
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="font-semibold text-foreground">{f.flightNo}</p>
-                  {/* `city` is the OTHER end of the flight — origin on
-                      arrivals, destination on departures — so it needs the
-                      direction prefix to read unambiguously. Derived from
-                      the response's own direction, not the UI toggle, so
-                      the label always matches the rendered rows. */}
-                  <p className="text-muted-foreground truncate">
-                    {board.direction === 'A' ? 'Fra' : 'Til'} {f.city}
-                  </p>
-                </div>
-                <div className="text-right text-muted-foreground shrink-0">
-                  {f.gate && <p>{f.gate}</p>}
-                  <p className="truncate max-w-20">{f.status}</p>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </ScrollArea>
-      )}
+      {!airborne && <>
+        <div className="segments" role="group" aria-label="Lufthavn">
+          {(Object.keys(AIRPORTS) as AirportCode[]).map(code =>
+            <button key={code} aria-pressed={airport === code}
+              onClick={() => { switchView(); setAirport(code) }}>{code}</button>)}
+        </div>
+        <button className="station-link" onClick={() => onFocus({
+          kind: 'point', lon: station.lon, lat: station.lat, zoom: 12, label: airport,
+        })}>
+          <MapPin size={16}/>{station.name.split(' (')[0]}<ChevronRight size={16}/>
+        </button>
+        <div className="segments" role="group" aria-label="Retning">
+          <button aria-pressed={direction === 'D'} onClick={() => { switchView(); setDirection('D') }}><PlaneTakeoff size={16}/>Afgange</button>
+          <button aria-pressed={direction === 'A'} onClick={() => { switchView(); setDirection('A') }}><PlaneLanding size={16}/>Ankomster</button>
+        </div>
+      </>}
+      <input type="search" className="road-select" placeholder={airborne ? 'Søg efter kaldesignal eller rute' : 'Søg efter flynummer eller by'}
+        value={query} onChange={event => setQuery(event.target.value)} aria-label="Søg i fly" />
+      {airborne ? (
+        loading ? <WidgetSkeleton lines={5}/> : !live ? <WidgetError label="Flypositioner er utilgængelige" /> :
+          <>
+            <p className="source">ADS-B · Omkring Danmark · {timeLabel(live.updatedAt)}</p>
+            {!planes.length && <p className="subtle">Ingen fly matcher søgningen</p>}
+            {planes.map(a => <button key={a.id} className="map-list-row"
+              aria-current={activeTarget?.kind === 'flight' && activeTarget.id === a.id || undefined}
+              onClick={() => onFocus({ kind: 'flight', id: a.id, lat: a.lat, lon: a.lon })}>
+              <Plane size={17} />
+              <span>{a.callsign}<small>{a.route && !a.routeMismatch && a.route.origin.iata && a.route.destination.iata
+                ? 'Typisk ' + a.route.origin.iata + ' → ' + a.route.destination.iata : 'ADS-B'}</small></span>
+              <b>{formatNumber(a.alt)} ft</b><ChevronRight size={16}/>
+            </button>)}
+          </>
+      ) : isLoading ? <WidgetSkeleton lines={4} /> : error || !board ?
+        <WidgetError label="Flytavlen er ikke tilgængelig" /> :
+        <>
+          <p className="source">{airport} · {timeLabel(board.updatedAt)} dansk tid. Vælg et fly for at se det på kortet.</p>
+          {!flights.length && <p className="subtle">{query ? 'Ingen fly matcher søgningen' : 'Ingen fly i tidsrummet'}</p>}
+          {flights.map((flight, index) => {
+            const selection = { airport, direction, flight }
+            const key = boardKey(selection)
+            const aircraft = matchBoardFlight(selection, live, now)
+            const route = scheduledRoute(selection)
+            const date = flight.scheduledDate
+            const dayChange = expectedDay(flight)
+            return (
+              <Fragment key={key}>
+                {(index === 0 || date !== flights[index - 1].scheduledDate) &&
+                  <h4 className="list-day">{date ? <time dateTime={date}>{dateLabel(date)}</time> : 'Dato ikke oplyst'}</h4>}
+                <button className="board-row" aria-current={selected && boardKey(selected) === key || undefined}
+                  onClick={() => onFocus({ kind: 'board', selection })}>
+                  <span>{(flight.delayed || dayChange) && <s>{localTime(flight.scheduled)}</s>}
+                    <b className={flight.delayed ? 'delayed' : ''}>{localTime(flight.expected)}</b>
+                  </span>
+                  <span>{flight.city || flight.otherIata || 'Ikke oplyst'}
+                    <small>{[flight.flightNo, flight.gate && gateLabel(selection) + ' ' + flight.gate].filter(Boolean).join(' · ')}</small>
+                    {dayChange && <small>{dayChange}</small>}
+                    {flight.status && <small>{flight.status}</small>}
+                  </span>
+                  {aircraft ? <b className="signal-tag">LIVE</b> : <small>{route ? 'Rute' : 'Lufthavn'}</small>}
+                  <ChevronRight size={16}/>
+                </button>
+              </Fragment>
+            )
+          })}
+        </>}
     </div>
   )
 }

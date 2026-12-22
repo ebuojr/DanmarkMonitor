@@ -51,9 +51,30 @@ const TRANSIT_FILTER: unknown = [
   ['==', ['get', 'class'], 'transit'],
 ]
 
+type SymbolLayer = Extract<maplibregl.LayerSpecification, { type: 'symbol' }>
+type TextSize = NonNullable<SymbolLayer['layout']>['text-size']
+const DARK_PLACE_SIZE: Record<string, TextSize> = {
+  place_other: 11.5,
+  place_suburb: 12,
+  place_village: ['interpolate', ['linear'], ['zoom'], 9.6, 12, 13, 14],
+  place_town: ['interpolate', ['linear'], ['zoom'], 8, 13, 12, 17],
+  place_city: ['interpolate', ['linear'], ['zoom'], 7, 13, 11, 18],
+  place_city_large: ['interpolate', ['linear'], ['zoom'], 5, 13, 11, 20],
+}
+
 const DARK_OVERRIDES: Record<string, LayerOverride> = {
   // Land/water separation — stock water is 27,27,29 vs 12,12,12 land.
-  water: { paint: { 'fill-color': '#151a22' } },
+  background: { paint: { 'background-color': '#2c2f32' } },
+  water: { paint: { 'fill-color': '#080b10' } },
+  'boundary_country_z5-': { paint: { 'line-color': '#555b62', 'line-width': 1, 'line-opacity': .42 } },
+  // Stock place names are 10px grey capitals. Sentence case, a clear size
+  // hierarchy and a soft halo stay readable on roads and coloured areas.
+  place_other: { minzoom: 11.5, paint: { 'text-color': '#b9bfc7' } },
+  place_suburb: { minzoom: 10.5, paint: { 'text-color': '#c4c9d0' } },
+  place_village: { minzoom: 9.6, paint: { 'text-color': '#d3d7dd' } },
+  place_town: { minzoom: 7.7, paint: { 'text-color': '#eceff3' } },
+  place_city: { minzoom: 6.7, paint: { 'text-color': '#ffffff' } },
+  place_city_large: { paint: { 'text-color': '#ffffff' } },
   // Railways: visible color + hatching, and country-zoom minzoom (rail data
   // exists in the tiles from ~z8) — this is a train-monitoring app.
   railway: { minzoom: 8, paint: { 'line-color': '#565660' } },
@@ -82,8 +103,8 @@ const DARK_OVERRIDES: Record<string, LayerOverride> = {
     },
   },
   // Road hierarchy: lift each class a step above the background.
-  highway_minor: { paint: { 'line-color': '#26262b' } },
-  highway_major_inner: { paint: { 'line-color': '#303036' } },
+  highway_minor: { paint: { 'line-color': '#3b3e42' } },
+  highway_major_inner: { paint: { 'line-color': '#45484e' } },
   highway_major_casing: { paint: { 'line-color': 'rgba(88,88,96,0.8)' } },
   highway_major_subtle: { paint: { 'line-color': '#35353b' } },
   highway_motorway_inner: {
@@ -91,16 +112,29 @@ const DARK_OVERRIDES: Record<string, LayerOverride> = {
       'line-color': [
         'interpolate', ['linear'], ['zoom'],
         5.8, 'hsla(0,0%,85%,0.53)',
-        6, '#3a3a44',
+        6, '#50535a',
       ],
     },
   },
   highway_motorway_subtle: { paint: { 'line-color': '#2e2e36' } },
 }
 
-// The bright (light-mode) style needs only the tunnel-unhiding — its stock
-// transit paint is already legible on the light background.
+// At country scale the coast and city weather should read before roads.
+// Keep large-scale street names and transport geometry when zooming in.
 const BRIGHT_OVERRIDES: Record<string, LayerOverride> = {
+  background: { paint: { 'background-color': '#f5f3e9' } },
+  water: { paint: { 'fill-color': '#a4d5ef', 'fill-outline-color': '#93c8e3' } },
+  ferry: { paint: { 'line-opacity': ['interpolate', ['linear'], ['zoom'], 5, 0, 7, .14, 10, .78] } },
+  'landcover-wood': { paint: { 'fill-color': '#9acd9c', 'fill-opacity': .54 } },
+  'landcover-grass': { paint: { 'fill-color': '#c4dfac', 'fill-opacity': .5 } },
+  park: { paint: { 'fill-color': '#b0d7a4' } },
+  'highway-motorway': { paint: { 'line-color': '#ffc970' } },
+  'highway-trunk': { paint: { 'line-color': '#ffdf9a' } },
+  'highway-motorway-casing': { paint: { 'line-color': '#edb76b' } },
+  'highway-shield-non-us': { minzoom: 8.5 },
+  'label_town': { minzoom: 7.7 },
+  'label_state': { minzoom: 7 },
+  boundary_2: { paint: { 'line-color': '#99a5b3', 'line-width': 1.1 } },
   'railway-transit': { filter: TRANSIT_FILTER },
   'railway-transit-hatching': { filter: TRANSIT_FILTER },
 }
@@ -109,7 +143,47 @@ function applyOverrides(
   style: maplibregl.StyleSpecification,
   overrides: Record<string, LayerOverride>
 ): maplibregl.StyleSpecification {
+  if (overrides === BRIGHT_OVERRIDES && style.sources.ne2_shaded) {
+    // At national zoom the vector landcover tiles are sparse. Blend the
+    // style's own shaded terrain below its detailed coastlines and roads.
+    style.layers.splice(1, 0, {
+      id: 'natural-relief', type: 'raster', source: 'ne2_shaded', maxzoom: 9,
+      paint: { 'raster-opacity': ['interpolate', ['linear'], ['zoom'], 5, .47, 7, .33, 9, 0] },
+    })
+  }
   for (const layer of style.layers) {
+    if (layer.type === 'fill' && layer.paint?.['fill-pattern'] === 'wood-pattern') {
+      // The dark style references a pattern absent from OpenFreeMap's sprite.
+      delete layer.paint['fill-pattern']
+      layer.paint['fill-color'] = '#202323'
+    }
+    if (layer.type === 'symbol' && layer['source-layer'] === 'poi' && layer.layout && layer.id !== 'poi_transit') {
+      // Unbounded POI categories reference non-existent icons. Street-level
+      // place names stay available, while transport icons keep priority.
+      delete layer.layout['icon-image']
+    }
+    if (layer.type === 'symbol' && layer['source-layer'] === 'water_name') {
+      layer.layout = { ...layer.layout, 'text-field': ['coalesce', ['get', 'name:da'], ['get', 'name']] }
+    }
+    if (layer.type === 'symbol' && layer['source-layer'] === 'place') {
+      layer.layout = { ...layer.layout, 'text-field': ['coalesce', ['get', 'name:da'], ['get', 'name']] }
+      const dark = overrides === DARK_OVERRIDES
+      if (dark) {
+        delete layer.layout['icon-image']
+        delete layer.layout['icon-size']
+        const size = DARK_PLACE_SIZE[layer.id]
+        if (size) {
+          layer.layout['text-size'] = size
+          layer.layout['text-transform'] = 'none'
+          // Without the dot, the name belongs right on top of the place.
+          layer.layout['text-anchor'] = 'center'
+          layer.layout['text-offset'] = [0, 0]
+          layer.layout['text-max-width'] = 8
+        }
+      }
+      layer.paint = { ...layer.paint, 'text-color': dark ? '#a3a8af' : '#3f5164',
+        'text-halo-color': dark ? 'rgba(8,11,16,.88)' : '#fff', 'text-halo-width': dark ? 1.3 : 1.5, 'text-halo-blur': .4 }
+    }
     const o = overrides[layer.id]
     if (!o) continue
     if (o.minzoom !== undefined) layer.minzoom = o.minzoom
@@ -191,7 +265,7 @@ export function getBaseStyle(style: MapStyle): Promise<maplibregl.StyleSpecifica
   if (style === 'satellite') return Promise.resolve(SATELLITE_STYLE)
   const cached = cache.get(style)
   if (cached) return cached
-  const promise = fetch(STYLE_URLS[style])
+  const promise = fetch(STYLE_URLS[style], { signal: AbortSignal.timeout(6000) })
     .then((res) => {
       if (!res.ok) throw new Error(`style fetch ${res.status}`)
       return res.json() as Promise<maplibregl.StyleSpecification>

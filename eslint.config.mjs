@@ -16,6 +16,7 @@ const eslintConfig = defineConfig([
     // .next output) and session-history files, not app code.
     ".claude/**",
     ".remember/**",
+    ".scratch/**",
   ]),
 ]);
 

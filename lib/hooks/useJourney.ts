@@ -6,6 +6,6 @@ export function useJourney(jid: string | null) {
   return useSWR<JourneyResponse>(
     jid ? `/api/transport/journey?jid=${encodeURIComponent(jid)}` : null,
     fetcher,
-    { refreshInterval: 60_000, revalidateOnFocus: false }
+    { refreshInterval: 60_000, revalidateOnFocus: true }
   )
 }

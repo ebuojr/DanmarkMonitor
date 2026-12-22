@@ -1,4 +1,5 @@
-import type { Journey, JourneyStop, Vehicle, VehicleType } from '@/lib/types/transport'
+import type { Journey, JourneyStop, Vehicle, VehicleData, VehicleType } from '@/lib/types/transport'
+import { danishTime } from '@/lib/api/copenhagen'
 
 // Rejseplanen's modern HAFAS mgate endpoint. Unlike the old livemap feed
 // (positional arrays, latin1, index-guessing) this returns typed UTF-8 JSON
@@ -160,9 +161,12 @@ const CLS_TYPE: Record<number, VehicleType> = {
   32: 'bus',
   64: 'bus',
   128: 'bus',
+  512: 'ferry',
 }
 
 export function classify(prod: MgateProd): VehicleType {
+  // Replacement buses can carry the product class of the train they replace.
+  if (/^togbus\b/i.test(prod.name?.trim() ?? '')) return 'bus'
   const cls = prod.cls
   if (cls !== undefined && CLS_TYPE[cls]) return CLS_TYPE[cls]
 
@@ -173,6 +177,7 @@ export function classify(prod: MgateProd): VehicleType {
   if (catOutL === 'ic' || catOutL === 'icl' || name.startsWith('IC') || name.startsWith('Lyn')) return 'ic'
   if (catOutL.includes('re') || catOutL.includes('lokalbane') || name.startsWith('Re')) return 'regional'
   if (catOutL.includes('bus')) return 'bus'
+  if (catOutL.includes('færge')) return 'ferry'
   return 'other'
 }
 
@@ -184,15 +189,17 @@ function toLonLat(pos: { x: number; y: number }): [number, number] {
 // all-products request capped at maxJny gets saturated by the dense
 // Copenhagen bus/metro cluster, crowding out the sparse country-wide trains
 // (the "no trains in Jylland" failure mode) — so rail gets its own request.
-// Disjoint by construction: 31 + 992 = 1023 (every product class).
+// The handful of ferries would be crowded out by buses in the same way.
+// Disjoint by construction: 31 + 480 + 512 = 1023.
 const PROD_RAIL = 31 // cls 1+2+4+8+16: IC/ICL, regional, lokalbane, S-tog
-const PROD_ROAD = 992 // the rest: bus classes 32/64/128 + cls 256/512
+const PROD_ROAD = 480 // bus classes 32/64/128 + flexible services 256
+const PROD_FERRY = 512
 const MAX_JNY_PER_REQUEST = 500
 
 async function fetchGeoPos(
   bbox: { minx: number; maxx: number; miny: number; maxy: number },
   prodValue: number
-): Promise<Vehicle[]> {
+): Promise<{ vehicles: Vehicle[]; capped: boolean }> {
   const res = (await callMgate('JourneyGeoPos', {
     rect: { llCrd: { x: bbox.minx, y: bbox.miny }, urCrd: { x: bbox.maxx, y: bbox.maxy } },
     maxJny: MAX_JNY_PER_REQUEST,
@@ -203,10 +210,11 @@ async function fetchGeoPos(
 
   // prodX indexes into THIS response's prodL, so vehicles must be fully
   // mapped per-response before results from the two requests are merged.
-  const prodL = res.common?.prodL ?? []
-  const jnyL = res.jnyL ?? []
+  const prodL = res.common?.prodL
+  const jnyL = res.jnyL
+  if (!Array.isArray(prodL) || !Array.isArray(jnyL)) throw new Error('Invalid HAFAS positions')
 
-  return jnyL
+  const vehicles = jnyL
     .filter((jny) => jny.jid && jny.pos)
     .map((jny): Vehicle | null => {
       const prod = jny.prodX !== undefined ? prodL[jny.prodX] : undefined
@@ -223,9 +231,10 @@ async function fetchGeoPos(
       }
     })
     .filter((v): v is Vehicle => v !== null)
+  return { vehicles, capped: jnyL.length >= MAX_JNY_PER_REQUEST }
 }
 
-export async function fetchVehiclePositions(viewport?: ViewportBbox): Promise<Vehicle[]> {
+export async function fetchVehiclePositions(viewport?: ViewportBbox): Promise<VehicleData> {
   const bbox = viewport
     ? {
         minx: Math.round(viewport.minLon * 1_000_000),
@@ -235,21 +244,33 @@ export async function fetchVehiclePositions(viewport?: ViewportBbox): Promise<Ve
       }
     : DENMARK_BBOX
 
-  // Fail-loud on either request: a silently dropped rail request would
-  // reintroduce the exact "no trains" regression this split exists to fix.
-  const [rail, road] = await Promise.all([
+  const [rail, road, ferry] = await Promise.allSettled([
     fetchGeoPos(bbox, PROD_RAIL),
     fetchGeoPos(bbox, PROD_ROAD),
+    fetchGeoPos(bbox, PROD_FERRY),
   ])
+  if (rail.status === 'rejected' && road.status === 'rejected' && ferry.status === 'rejected') throw rail.reason
 
   // jid-dedupe (rail wins) — the PROD masks are disjoint so overlap should
   // not occur, but a Map merge makes that a guarantee rather than a hope.
   const byJid = new Map<string, Vehicle>()
-  for (const v of [...rail, ...road]) {
-    if (!byJid.has(v.jid)) byJid.set(v.jid, v)
+  let capped = false
+  for (const result of [rail, road, ferry]) {
+    if (result.status !== 'fulfilled') continue
+    capped ||= result.value.capped
+    for (const v of result.value.vehicles) {
+      if (!byJid.has(v.jid)) byJid.set(v.jid, v)
+    }
   }
 
-  return [...byJid.values()].filter((v) => v.lat > 54 && v.lat < 58 && v.lon > 5 && v.lon < 16)
+  return {
+    vehicles: [...byJid.values()].filter((v) => v.lat > 54 && v.lat < 58 && v.lon > 5 && v.lon < 16),
+    railAvailable: rail.status === 'fulfilled',
+    roadAvailable: road.status === 'fulfilled',
+    partial: [rail, road, ferry].some(result => result.status === 'rejected'),
+    capped,
+    updatedAt: new Date().toISOString(),
+  }
 }
 
 // ── Disruptions / traffic messages (HAFAS HIM) ─────────────────────────────
@@ -280,10 +301,31 @@ interface MgateHimMsg {
   act?: boolean
   sDate?: string
   eDate?: string
+  sTime?: string
+  eTime?: string
 }
 
 interface HimSearchRes {
   msgL?: MgateHimMsg[]
+}
+
+const ENTITIES: Record<string, string> = {
+  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ',
+  aelig: 'æ', oslash: 'ø', aring: 'å', AElig: 'Æ', Oslash: 'Ø', Aring: 'Å',
+}
+
+// HIM mixes plain text with HTML line breaks and links. Keep only the
+// visible words, including link captions, and render them as ordinary text.
+function messageText(value?: string): string {
+  return (value ?? '')
+    .replace(/&(#x[\da-f]+|#\d+|[a-z]+);/gi, (whole, entity: string) => {
+      if (!entity.startsWith('#')) return Object.hasOwn(ENTITIES, entity) ? ENTITIES[entity] : whole
+      const code = /^#x/i.test(entity) ? parseInt(entity.slice(2), 16) : Number(entity.slice(1))
+      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole
+    })
+    .replace(/<!--[\s\S]*?-->|<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, ' ')
+    .replace(/<\/?[a-z](?:[^<>"']|"[^"]*"|'[^']*')*>/gi, ' ')
+    .replace(/\s+/g, ' ').replace(/ ([.,;:!?])/g, '$1').trim()
 }
 
 // "YYYYMMDD" -> "YYYY-MM-DD"; anything else -> undefined.
@@ -296,32 +338,50 @@ function formatDate(raw: string | undefined): string | undefined {
 // prodX index), so map by the highest set class via the same CLS_TYPE table.
 function classifyProd(prod: number | undefined): VehicleType {
   if (!prod) return 'other'
-  for (const cls of [16, 8, 4, 2, 1, 128, 64, 32]) {
+  for (const cls of [16, 8, 4, 2, 1, 512, 128, 64, 32]) {
     if (prod & cls) return CLS_TYPE[cls] ?? 'other'
   }
   return 'other'
 }
 
-export async function fetchDisruptions(maxNum = 60): Promise<Disruption[]> {
-  const res = (await callMgate('HimSearch', { himFltrL: [], maxNum })) as HimSearchRes
-  const msgs = res.msgL ?? []
-  return msgs
+async function fetchMessages(rail: boolean, maxNum: number) {
+  const himFltrL = rail ? [{ type: 'PROD', mode: 'INC', value: String(PROD_RAIL) }] : []
+  const res = (await callMgate('HimSearch', { himFltrL, maxNum })) as HimSearchRes
+  if (!Array.isArray(res.msgL)) throw new Error('Invalid HAFAS messages')
+  return res.msgL
+}
+
+export async function fetchDisruptions(maxNum = 60) {
+  // The unfiltered result can be filled entirely by one bus company.
+  const results = await Promise.allSettled([fetchMessages(true, maxNum), fetchMessages(false, maxNum)])
+  const sources = results.flatMap((r) => r.status === 'fulfilled' ? [r.value] : [])
+  if (!sources.length) throw new Error('HAFAS messages unavailable')
+  const now = danishTime(Date.now()).replace(/\D/g, '')
+  const messages = sources.flat()
     .filter((m) => m.act !== false && (m.head || m.text))
-    .map((m): Disruption => ({
-      id: m.hid ?? `${m.head}-${m.sDate ?? ''}`,
-      head: (m.head ?? '').trim(),
-      text: (m.text ?? '').replace(/\s+/g, ' ').trim(),
-      company: (m.comp ?? '').trim(),
-      type: classifyProd(m.prod),
-      priority: m.prio ?? 999,
-      start: formatDate(m.sDate),
-      end: formatDate(m.eDate),
-    }))
+    .filter((m) => !m.sDate || m.sDate + (m.sTime || '000000') <= now)
+    .filter((m) => !m.eDate || m.eDate + (m.eTime || '235959') >= now)
+    .map((m): Disruption => {
+      const text = messageText(m.text)
+      const head = messageText(m.head) || text
+      const company = messageText(m.comp)
+      return {
+        id: m.hid ?? `${head}-${m.sDate ?? ''}`,
+        head, text, company,
+        type: /\bbus\b/i.test(company) ? 'bus' : classifyProd(m.prod),
+        priority: m.prio ?? 999,
+        start: formatDate(m.sDate),
+        end: formatDate(m.eDate),
+      }
+    })
+    .filter((m) => m.head)
     // Rail first (most impactful), then by HAFAS priority.
     .sort((a, b) => {
       const rail = (t: VehicleType) => (t === 'ic' || t === 'regional' || t === 'stog' ? 0 : 1)
       return rail(a.type) - rail(b.type) || a.priority - b.priority
     })
+  const disruptions = [...new Map(messages.map((m) => [m.id, m])).values()]
+  return { disruptions, partial: sources.length < results.length, capped: sources.some((s) => s.length >= maxNum) }
 }
 
 // "HHMMSS" (possibly with a day-offset prefix, length 8) -> "HH:MM" from the
@@ -338,8 +398,9 @@ function delayMinutes(realtime: string | undefined, scheduled: string | undefine
   if (!realtime || !scheduled) return undefined
   const toSeconds = (raw: string) => {
     const t = raw.slice(-6)
-    if (t.length < 6) return null
-    return Number(t.slice(0, 2)) * 3600 + Number(t.slice(2, 4)) * 60 + Number(t.slice(4, 6))
+    if (!/^(?:\d{2})?\d{6}$/.test(raw)) return null
+    const days = raw.length === 8 ? Number(raw.slice(0, 2)) : 0
+    return days * 86_400 + Number(t.slice(0, 2)) * 3600 + Number(t.slice(2, 4)) * 60 + Number(t.slice(4, 6))
   }
   const r = toSeconds(realtime)
   const s = toSeconds(scheduled)
@@ -379,6 +440,7 @@ export async function fetchJourney(jid: string): Promise<Journey> {
     .filter((s): s is JourneyStop => s !== null)
 
   const polyIdx = journey.polyG?.polyXL?.[0]
+  if (!stops.length) throw new Error('Journey has no usable stops')
   const enc = polyIdx !== undefined ? polyL[polyIdx]?.crdEncYX : undefined
   const line: [number, number][] = enc
     ? decodePolyline(enc)

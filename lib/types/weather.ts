@@ -3,6 +3,8 @@ export interface WeatherStation {
   name: string
   lat: number
   lon: number
+  /** UTC timestamp of the temperature observation. */
+  observedAt?: string
   temperature?: number
   humidity?: number
   windSpeed?: number
@@ -26,6 +28,10 @@ export interface WeatherWarning {
 export interface WeatherData {
   stations: WeatherStation[]
   warnings: WeatherWarning[]
+  stationsAvailable?: boolean
+  warningsAvailable?: boolean
+  warningsCheckedAt?: string
+  partial?: boolean
   updatedAt: string
 }
 

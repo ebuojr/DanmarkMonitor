@@ -1,0 +1,98 @@
+/* The news page. A calm, solid surface with larger type than the map tools,
+   and lines short enough to read comfortably. */
+.news-dim { position: fixed; inset: 0; z-index: 50; background: rgb(0 0 0 / 55%); transition: opacity 220ms ease; }
+.news-reader {
+  --news-ink: #15181d; --news-soft: #4b525d; --news-paper: #fbfbfa; --news-seen: #6b6f78;
+  position: fixed; z-index: 51; left: 50%; translate: -50% 0;
+  top: calc(var(--visible-top) + max(24px, env(safe-area-inset-top)));
+  width: min(1040px, calc(100vw - 48px)); height: calc(var(--app-height) - 48px);
+  display: flex; flex-direction: column; overflow: hidden; outline: none;
+  color: var(--news-ink); background: var(--news-paper);
+  border: 1px solid var(--glass-rim); border-radius: 26px; box-shadow: 0 24px 70px rgb(0 0 0 / 35%);
+  transition: opacity 220ms ease, transform 320ms cubic-bezier(.32,.72,0,1);
+}
+.dark .news-reader { --news-ink: #f3f4f6; --news-soft: #b9bfca; --news-paper: #101216; --news-seen: #969ca8; }
+.news-reader:is([data-starting-style],[data-ending-style]) { opacity: 0; transform: translateY(14px); }
+.news-dim:is([data-starting-style],[data-ending-style]) { opacity: 0; }
+
+.news-reader > header { display: flex; align-items: baseline; gap: 14px; padding: 22px 20px 6px 36px; }
+.news-reader h2 { font: 650 30px/36px var(--taste-sans); letter-spacing: -.03em; outline: none; }
+.news-reader > header > span { white-space: nowrap; font-size: 14px; color: var(--news-soft); }
+.news-reader > header .icon-btn { margin-left: auto; align-self: center; width: 44px; height: 44px; border-radius: 50%; }
+.news-reader > nav {
+  display: flex; gap: 4px; flex: none; padding: 6px 28px 12px; overflow-x: auto; scrollbar-width: none;
+  border-bottom: 1px solid var(--divider);
+}
+.news-reader > nav::-webkit-scrollbar { display: none; }
+.news-reader > nav button {
+  flex: none; min-height: 44px; padding: 0 15px; border-radius: 22px; font-size: 16px; font-weight: 500; color: var(--news-soft);
+}
+.news-reader > nav button[aria-pressed=true] { background: var(--news-ink); color: var(--news-paper); }
+
+.news-page { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 28px 36px 40px; }
+.news-reader a { display: block; }
+.news-reader h4 { font: 600 18px/25px var(--taste-sans); letter-spacing: -.012em; text-wrap: pretty; overflow-wrap: break-word; }
+.news-reader article p { margin-top: 6px; font: 400 16px/25px var(--taste-sans); color: var(--news-soft); text-wrap: pretty; max-width: 66ch; }
+.news-reader small { display: block; margin-top: 8px; font-size: 14px; line-height: 20px; color: var(--news-soft); }
+.news-reader small b { font-weight: 600; }
+.news-reader small time { margin-left: 6px; }
+.news-reader article > a { padding: 16px 0; border-radius: 6px; }
+.news-reader article + article { border-top: 1px solid var(--divider); }
+.news-reader article > a:visited h4 { color: var(--news-seen); }
+
+.news-reader .news-lead { padding-bottom: 14px; border-bottom: 1px solid var(--divider); }
+.news-lead > a { max-width: 780px; padding: 0 0 16px; }
+.news-reader .news-lead h4 { font-size: 34px; line-height: 41px; letter-spacing: -.03em; font-weight: 650; }
+.news-reader .news-lead p { margin-top: 12px; font-size: 19px; line-height: 29px; }
+
+.news-topics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 52px; padding-top: 26px; }
+.news-topics > section { min-width: 0; padding-bottom: 14px; }
+.news-topics h3 button {
+  display: flex; align-items: center; gap: 4px; min-height: 44px; font-size: 21px; font-weight: 650; letter-spacing: -.02em;
+}
+.news-topics h3 svg { color: var(--news-soft); }
+.news-list { max-width: 700px; margin: 0 auto; }
+.news-list section + section { margin-top: 30px; }
+.news-list h3 { font-size: 16px; line-height: 24px; font-weight: 600; color: var(--news-soft); }
+.news-reader .news-list h4 { font-size: 20px; line-height: 28px; }
+.news-reader footer { margin-top: 26px; padding-top: 16px; border-top: 1px solid var(--divider); font-size: 14px; line-height: 21px; color: var(--news-soft); }
+.news-reader footer a { display: inline; text-decoration: underline; text-underline-offset: 3px; padding-block: 13px; }
+
+/* Headlines in the overview, and the way in on phones. */
+.headlines .news-feed a { padding: 11px 20px 12px; font-size: 15px; line-height: 21px; font-weight: 500; }
+.headlines .news-meta { margin: 4px 0 0; font-size: 13px; }
+.pocket { display: flex; }
+.pocket > .pocket-open { flex: 1; min-width: 0; }
+.pocket-news { flex: none; width: 54px; display: grid; place-items: center; position: relative; }
+.pocket-news::before { content: ''; position: absolute; left: 0; top: 14px; bottom: 14px; width: 1px; background: var(--glass-divider); }
+
+@media (hover: hover) and (pointer: fine) {
+  .news-reader article > a:hover h4, .news-topics h3 button:hover { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+  .news-reader > nav button[aria-pressed=false]:hover, .pocket-news:hover { background: var(--glass-pressed); }
+}
+@media (max-width: 760px) {
+  .news-reader {
+    left: var(--mobile-left); right: var(--mobile-right); width: auto; translate: none;
+    top: calc(var(--visible-top) + max(16px, env(safe-area-inset-top)));
+    height: calc(var(--app-height) - max(16px, env(safe-area-inset-top)) - var(--mobile-bottom));
+    border-radius: 26px 26px var(--dock-radius) var(--dock-radius);
+  }
+  .news-reader:is([data-starting-style],[data-ending-style]) { transform: translateY(40px); }
+  .news-reader > header { padding: 14px 10px 2px 20px; gap: 10px; }
+  .news-reader h2 { font-size: 26px; }
+  .news-reader > nav { padding: 4px 12px 10px; gap: 2px; }
+  .news-page { padding: 20px 20px 28px; }
+  .news-topics { grid-template-columns: minmax(0, 1fr); padding-top: 18px; }
+  .news-reader .news-lead h4 { font-size: 26px; line-height: 32px; }
+  .news-reader .news-lead p { font-size: 17px; line-height: 26px; }
+  .news-reader .news-list h4 { font-size: 19px; line-height: 26px; }
+}
+@media (max-height: 530px) {
+  .news-reader {
+    top: calc(var(--visible-top) + 10px); height: calc(var(--app-height) - 20px); translate: none;
+    left: max(10px, env(safe-area-inset-left)); right: max(10px, env(safe-area-inset-right)); width: auto;
+  }
+  .news-reader > header { padding-block: 6px 0; }
+  .news-reader h2 { font-size: 22px; line-height: 28px; }
+  .news-reader > nav { padding-block: 0 6px; }
+}

@@ -22,14 +22,14 @@ function quantize(bbox: Bbox): Bbox {
   }
 }
 
-export function useVehicles(bbox?: Bbox) {
+export function useVehicles(bbox?: Bbox, enabled = true) {
   const q = bbox && quantize(bbox)
   const params = q
     ? `?minLon=${q.minLon.toFixed(2)}&maxLon=${q.maxLon.toFixed(2)}&minLat=${q.minLat.toFixed(2)}&maxLat=${q.maxLat.toFixed(2)}`
     : ''
-  return useSWR<VehicleResponse>(`/api/transport/vehicles${params}`, fetcher, {
+  return useSWR<VehicleResponse>(enabled ? `/api/transport/vehicles${params}` : null, fetcher, {
     refreshInterval: 30_000,
-    revalidateOnFocus: false,
+    revalidateOnFocus: true,
     dedupingInterval: 25_000,
     // Without this, a bbox change blanks `data` until the new fetch lands —
     // the map effect then feeds the animator an empty snapshot and EVERY dot

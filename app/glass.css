@@ -1,0 +1,185 @@
+/* Floating map controls share one material. The map and the scrolling
+   rows stay sharp. The fallback is solid when background blur is unavailable. */
+html:root {
+  /* Portalled sheets and the toolbar use the same visible screen edges. */
+  --mobile-edge: 16px;
+  --mobile-left: max(var(--mobile-edge), env(safe-area-inset-left));
+  --mobile-right: max(var(--mobile-edge), env(safe-area-inset-right));
+  --mobile-bottom: max(var(--mobile-edge), env(safe-area-inset-bottom));
+  --dock-radius: min(33px, 8.3vw);
+  --glass-base: var(--background);
+  --glass-heavy: var(--background);
+  --glass-rim: rgb(255 255 255 / 76%);
+  --glass-highlight: rgb(255 255 255 / 52%);
+  --glass-glow: rgb(255 255 255 / 18%);
+  --glass-divider: rgb(23 39 61 / 14%);
+  --glass-text: #0e1621;
+  --glass-label: #303e51;
+  --glass-pressed: rgb(26 38 55 / 10%);
+  --glass-shadow: 0 4px 16px rgb(3 14 31 / 14%), 0 1px 3px rgb(3 14 31 / 8%);
+  --selected-ink: #003eb9;
+  --selected-base: rgb(255 255 255 / 86%);
+  --selected-edge: rgb(255 255 255 / 94%);
+  --selected-icon: #0055e0;
+}
+html:root.dark {
+  --glass-rim: rgb(244 248 255 / 16%);
+  --glass-highlight: rgb(255 255 255 / 24%);
+  --glass-glow: rgb(219 234 255 / 9%);
+  --glass-divider: rgb(232 241 255 / 14%);
+  --glass-text: #fafbff;
+  --glass-label: #e0e5ee;
+  --glass-pressed: rgb(236 244 255 / 14%);
+  --glass-shadow: 0 5px 18px rgb(0 0 0 / 22%), 0 1px 4px rgb(0 0 0 / 16%);
+  --selected-ink: #ffffff;
+  --selected-base: rgb(194 215 255 / 19%);
+  --selected-edge: rgb(230 243 255 / 18%);
+  --selected-icon: #8abcff;
+}
+@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  html:root { --glass-base: rgb(242 246 251 / 82%); --glass-heavy: rgb(248 250 254 / 88%); }
+  html:root.dark { --glass-base: rgb(21 24 30 / 82%); --glass-heavy: rgb(13 15 20 / 88%); }
+}
+
+.map-dock { display: contents; }
+.map-dock, .layers, .return-list, .map-navigation > .glass, .map-notice,
+.map-detail, .filter-menu, .style-menu, .feed-menu, .search-panel, .info-sheet,
+.stat-map-key, .map-actions > .glass, .mast, .desktop-panel {
+  --frost: blur(22px) saturate(155%);
+  --light: linear-gradient(155deg, var(--glass-glow), transparent 52%, var(--glass-glow) 135%);
+  background: var(--light), var(--glass-base);
+  color: var(--glass-text);
+  border: 1px solid var(--glass-rim);
+  box-shadow: inset 0 1px 0 var(--glass-highlight), inset 0 -1px 0 var(--glass-glow), var(--glass-shadow);
+  -webkit-backdrop-filter: var(--frost);
+  backdrop-filter: var(--frost);
+}
+.map-detail, .filter-menu, .style-menu, .feed-menu, .search-panel, .info-sheet, .mast, .desktop-panel {
+  background-color: var(--glass-heavy);
+  --muted-foreground: var(--glass-label);
+  border-radius: 20px;
+}
+.map-detail > [data-slot="card"] { background: transparent; }
+.map-detail [data-slot="card-header"] { background: var(--glass-glow); }
+.map-detail button, .filter-menu .icon-btn, .style-menu .icon-btn, .feed-menu .icon-btn { border-radius: 12px; }
+.map-detail .route-actions button { padding-inline: 9px; }
+.sheet-frame { padding: 0 var(--mobile-right) var(--mobile-bottom) var(--mobile-left); }
+.info-sheet {
+  width: min(100%, 510px); padding-bottom: 0;
+  border-radius: 26px 26px var(--dock-radius) var(--dock-radius);
+}
+.info-sheet:is([data-starting-style],[data-ending-style]) {
+  transform: translateY(calc(100% + var(--mobile-bottom) + 2px));
+}
+.monitor[data-sheet=true] :is(.map-navigation,.map-notice) { visibility: hidden; }
+.sheet-content .panel-title { background: transparent; }
+.sheet-content .panel-title h2 { font-size: clamp(16px, 4.65vw, 20px); }
+.sheet-content .details, .sheet-content .overview {
+  background: var(--surface); scroll-padding-bottom: 20px;
+}
+.sheet-content .details { padding-bottom: 26px; }
+.sheet-content .sources-link {
+  padding: 13px 18px 22px; flex-wrap: wrap; gap: 5px 10px;
+}
+.grip i, .pocket-open i { height: 4px; background: color-mix(in srgb, currentColor 32%, transparent); }
+.return-list { min-height: 44px; padding-inline: 14px; border-radius: 22px; }
+.map-notice { border-radius: 16px; }
+.map-navigation > .glass { border-radius: 24px; }
+.map-navigation .icon-btn { border-radius: 50%; }
+.zoom::before { left: 9px; right: 9px; background: var(--glass-divider); }
+.layers { border-radius: 26px; }
+.layers button { border-radius: 22px; color: var(--glass-label); }
+.layers button[aria-pressed=true], .layers .settings-trigger[data-popup-open] {
+  background: var(--selected-base); color: var(--selected-ink);
+  box-shadow: inset 0 0 0 1px var(--selected-edge), inset 0 1px 0 var(--glass-highlight), 0 1px 3px rgb(0 0 0 / 9%);
+}
+.layers button[aria-pressed=true] svg { color: var(--selected-icon); stroke-width: 2.25; }
+.layer-divider { background: var(--glass-divider); }
+.layers button:active, .return-list:active, .map-navigation button:active, .pocket-open:active {
+  background-color: var(--glass-pressed); transition-duration: 70ms;
+}
+
+/* Phone and tablet. The summary and the layer controls float together,
+   so dragging the summary never puts a second blur over the toolbar. */
+@media (max-width: 899px), (max-height: 530px) {
+  .topbar, .pocket {
+    border-radius: 22px; border: 1px solid var(--glass-rim); color: var(--glass-text);
+    background: linear-gradient(155deg, var(--glass-glow), transparent 55%), var(--glass-base);
+    box-shadow: inset 0 1px 0 var(--glass-highlight), var(--glass-shadow);
+    -webkit-backdrop-filter: blur(20px) saturate(155%);
+    backdrop-filter: blur(20px) saturate(155%);
+  }
+  .live-status[data-online=true] i { background: var(--blue); border-radius: 50%; }
+  .layers button { border-radius: 23px; font-weight: 550; }
+  .pocket-open { border-radius: inherit; }
+  .map-detail .route-actions button { padding-inline: 8px; }
+}
+
+@media (max-width: 899px) and (min-height: 531px), (max-width: 654px) and (orientation: portrait) {
+  .monitor {
+    --gap: var(--mobile-edge);
+    --bottom: var(--mobile-bottom);
+  }
+  .map-dock {
+    display: flex; flex-direction: column; position: absolute; z-index: 3;
+    left: 50%; translate: -50% 0; bottom: var(--bottom);
+    width: min(calc(100% - var(--left) - var(--right)), 510px);
+    border-radius: 26px 26px var(--dock-radius) var(--dock-radius);
+    overflow: hidden;
+  }
+  .monitor:has(.map-detail) .map-dock { border-radius: var(--dock-radius); }
+  .map-dock .pocket-wrap, .map-dock .layers {
+    position: relative; inset: auto; width: 100%; translate: none;
+  }
+  .map-dock .pocket, .monitor .map-dock .layers.glass {
+    border: 0; border-radius: 0; background: transparent; box-shadow: none;
+    -webkit-backdrop-filter: none; backdrop-filter: none;
+  }
+  .map-dock .pocket-open { padding-inline: 17px; }
+  .map-dock .pocket-open > span:nth-child(3) { min-width: 0; }
+  .map-dock .pocket-open > span:nth-child(3) > svg { color: var(--blue); }
+  .map-dock .pocket::after {
+    content: ''; position: absolute; height: 1px; left: 16px; right: 16px; bottom: 0;
+    background: var(--glass-divider); pointer-events: none;
+  }
+  .map-dock .layers { padding: 5px 7px 7px; gap: 2px; }
+  .map-dock .layers button { border-radius: 24px; }
+  .map-dock .layers button[aria-pressed=true] { font-weight: 600; }
+  .map-dock .layer-divider { margin-block: 10px; }
+}
+
+@media (max-width: 654px) and (orientation: portrait) {
+  .map-detail { border-radius: 22px; }
+  .pocket-open { font-size: 13px; font-weight: 550; }
+}
+@media (max-width: 371px) {
+  html:root { --mobile-edge: 12px; }
+  .map-dock .pocket-open { padding-inline: 11px; font-size: 12px; }
+  .map-dock .layers { padding-inline: 5px; gap: 1px; }
+  .sheet-content .panel-title .text-action span { display: none; }
+  .sheet-content .panel-title .text-action { width: 40px; }
+  .sheet-content .sources-link { padding-inline: 16px; }
+}
+@media (max-width: 371px), (max-height: 530px) {
+  .map-detail .route-actions button { padding-inline: 6px; }
+}
+@media (max-height: 530px) and (orientation: landscape) {
+  html:root { --mobile-edge: 8px; }
+  .info-sheet { max-height: calc(var(--app-height) - var(--mobile-bottom) - 8px); }
+  .return-list { min-height: 38px; }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  html:root, html:root.dark {
+    --glass-base: var(--background); --glass-heavy: var(--background);
+    --glass-glow: transparent; --glass-rim: var(--foreground); --glass-highlight: transparent;
+    --glass-label: var(--foreground); --glass-text: var(--foreground); --glass-shadow: none;
+    --selected-base: var(--foreground); --selected-ink: var(--background); --selected-icon: var(--background);
+  }
+  .map-dock, .layers, .topbar, .mast, .desktop-panel, .map-actions > .glass, .pocket, .map-detail, .map-notice,
+  .map-navigation > .glass, .return-list, .info-sheet, .search-panel, .filter-menu, .style-menu, .feed-menu {
+    -webkit-backdrop-filter: none; backdrop-filter: none;
+  }
+  .map-actions .style-launch:is([data-popup-open],:active) {
+    background: var(--background); color: var(--foreground); outline: 1px solid currentColor;
+  }
+}

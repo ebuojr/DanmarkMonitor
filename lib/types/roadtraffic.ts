@@ -1,4 +1,7 @@
+import type { Feature, Point } from 'geojson'
+
 export interface RoadEvent {
+  featureId: string
   category: string
   title: string
   header: string
@@ -8,3 +11,6 @@ export interface RoadEvent {
   beginPeriod: string
   endPeriod: string
 }
+
+export type RoadKey = Pick<RoadEvent, 'featureId' | 'category'>
+export type RoadFeature = Feature<Point, RoadEvent>

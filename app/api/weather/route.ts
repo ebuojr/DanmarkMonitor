@@ -1,20 +1,17 @@
 import { NextResponse } from 'next/server'
-import { fetchWeatherObservations, fetchWeatherWarnings } from '@/lib/api/dmi'
+import { fetchWeatherData } from '@/lib/api/dmi'
 
 export async function GET() {
   const updatedAt = new Date().toISOString()
 
   try {
-    const [stations, warnings] = await Promise.all([
-      fetchWeatherObservations(),
-      fetchWeatherWarnings(),
-    ])
-    return NextResponse.json({ data: { stations, warnings, updatedAt }, updatedAt })
+    const data = await fetchWeatherData()
+    return NextResponse.json({ data, updatedAt }, { headers: { 'Cache-Control': 'no-store' } })
   } catch (error) {
     console.error('[api/weather]', error)
     return NextResponse.json(
-      { data: null, error: 'Upstream fetch failed', stale: false, updatedAt },
-      { status: 500 }
+      { data: null, error: 'Upstream fetch failed', updatedAt },
+      { status: 502 }
     )
   }
 }

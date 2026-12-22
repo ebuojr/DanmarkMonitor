@@ -1,0 +1,94 @@
+/* There is no bar across the map. On desktop the brand is the head of the
+   information panel and the map tools float on their own. Phones and tablets
+   get one search bar with the mark, the status and the map settings in it. */
+html:root { --logo-signal: #e0202d; }
+html:root.dark { --logo-signal: #ff4650; }
+.topbar { display: contents; }
+.logo { display: block; }
+.wordmark {
+  display: inline-flex; align-items: center; gap: 9px; min-height: 44px;
+  font: 600 16px/1 var(--taste-sans); letter-spacing: -.015em; white-space: nowrap;
+}
+.mast {
+  top: var(--top); left: var(--left); width: var(--rail); height: var(--control-h);
+  padding: 0 8px 0 16px; display: flex; align-items: center; gap: 4px;
+  border-radius: 22px 22px 0 0; border-bottom-color: var(--glass-divider);
+}
+.monitor .desktop-panel {
+  top: calc(var(--top) + var(--control-h) - 1px); border-top: 0;
+  border-radius: 0 0 22px 22px;
+  height: auto; max-height: calc(var(--app-height) - var(--top) - var(--control-h) - var(--bottom) + 1px);
+}
+.mast, .monitor .desktop-panel { box-shadow: var(--glass-shadow); }
+/* The panel's shadow must not darken the head that it continues. */
+.mast { z-index: 4; clip-path: inset(-24px -24px 0); }
+.monitor[data-collapsed=true] .mast { width: auto; border-radius: 22px; clip-path: none; border-color: var(--glass-rim); }
+.monitor .desktop-panel :is(.panel-title, .overview, .details, .weather-hero) { background-color: transparent; }
+.monitor .desktop-panel .overview { gap: 0; }
+.monitor .desktop-panel .overview > * + * { border-top: 1px solid var(--divider); }
+.monitor .desktop-panel :is(.summary-card, .traffic, .traffic button) { background-color: transparent; }
+.live-status { border-radius: 12px; padding-inline: 8px; }
+.live-status i { border-radius: 50%; width: 7px; height: 7px; }
+.live-status[data-online=true] i { background: var(--green); }
+.mast .icon-btn { color: var(--muted-foreground); border-radius: 12px; }
+
+.map-actions {
+  top: var(--top); right: var(--right); left: calc(var(--left) + var(--rail) + 14px);
+  height: var(--control-h); display: flex; align-items: center; gap: 10px; pointer-events: none;
+}
+.map-actions > * { pointer-events: auto; }
+.search-launch, .local-clock, .style-launch {
+  display: flex; align-items: center; gap: 9px; height: 46px; padding: 0 15px;
+  white-space: nowrap; font: 500 14px/20px var(--taste-sans);
+}
+.map-actions > .glass { border-radius: 23px; }
+.search-launch { flex: 0 1 350px; min-width: 150px; margin-right: auto; text-align: left; }
+.map-actions > .search-launch { color: var(--glass-label); }
+.search-launch span { overflow: hidden; text-overflow: ellipsis; }
+.search-launch kbd {
+  margin-left: auto; padding: 1px 7px; border-radius: 7px; background: var(--glass-pressed);
+  font: 500 11px/18px var(--taste-sans);
+}
+.local-clock { font-variant-numeric: tabular-nums; }
+.local-clock span { color: var(--glass-label); }
+.monitor[data-collapsed=true] .map-actions { left: calc(var(--left) + 312px); }
+
+@media (hover: hover) and (pointer: fine) {
+  .map-actions > button:hover, .map-actions > button[data-popup-open] { background-color: var(--glass-heavy); color: var(--glass-text); }
+  .live-status:hover { background: var(--glass-pressed); }
+}
+@media (min-width: 900px) and (max-width: 1130px) {
+  .local-clock, .search-launch kbd { display: none; }
+}
+
+@media (max-width: 899px), (max-height: 530px) {
+  .topbar {
+    position: absolute; z-index: 3; top: var(--top); left: var(--left); right: var(--right);
+    height: var(--control-h); display: flex; align-items: center; padding: 0 5px 0 6px;
+    border-radius: calc(var(--control-h) / 2);
+  }
+  .mast, .map-actions { display: contents; }
+  .wordmark { order: 1; justify-content: center; flex: none; width: 44px; }
+  .wordmark > span, .local-clock, .search-launch kbd { display: none; }
+  .map-actions > .search-launch {
+    order: 2; flex: 1; min-width: 0; margin: 0; padding: 0 6px; height: 44px; gap: 8px;
+    background: none; border: 0; box-shadow: none; border-radius: 16px; font-size: 16px;
+    -webkit-backdrop-filter: none; backdrop-filter: none;
+  }
+  .live-status { order: 3; margin: 0; min-width: 44px; padding-inline: 8px; color: var(--glass-label); }
+  .map-actions > .style-launch {
+    order: 4; flex: none; justify-content: center; width: 44px; height: 44px; padding: 0;
+    border: 0; border-radius: 50%; box-shadow: none; background: var(--selected-base); color: var(--selected-ink);
+    -webkit-backdrop-filter: none; backdrop-filter: none;
+  }
+  .map-actions > .style-launch > span { display: none; }
+  .map-actions > .style-launch[data-popup-open], .topbar button:active { background-color: var(--glass-pressed); }
+}
+@media (max-height: 530px) and (orientation: landscape) {
+  .wordmark, .map-actions > .search-launch, .live-status, .map-actions > .style-launch { min-height: 0; height: 40px; }
+  .map-actions > .style-launch { width: 40px; }
+}
+@media (max-width: 371px) {
+  .live-status span { display: none; }
+  .topbar { padding-inline: 3px; }
+}

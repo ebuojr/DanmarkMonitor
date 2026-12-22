@@ -1,9 +1,10 @@
 import type { EnergyData } from '@/lib/types/energy'
+import { cacheFeed } from '@/lib/api/feed-cache'
 
 const BASE_URL = 'https://api.energidataservice.dk'
 
 interface PowerSystemRecord {
-  Minutes1DK: string
+  Minutes1UTC: string
   CO2Emission: number | null
   SolarPower: number | null
   OffshoreWindPower: number | null
@@ -28,31 +29,40 @@ interface PowerSystemRecord {
   Exchange_Bornholm_SE: number | null
 }
 
-export async function fetchEnergyData(): Promise<EnergyData> {
+export const fetchEnergyData = cacheFeed(60, async (): Promise<EnergyData> => {
   const res = await fetch(
-    `${BASE_URL}/dataset/PowerSystemRightNow?limit=1&sort=Minutes1UTC%20desc`,
-    { next: { revalidate: 60 } }
+    `${BASE_URL}/dataset/PowerSystemRightNow?limit=5&sort=Minutes1UTC%20desc`,
+    { cache: 'no-store', signal: AbortSignal.timeout(5000) }
   )
 
   if (!res.ok) throw new Error(`Energinet fetch failed: ${res.status}`)
 
-  const json = await res.json()
-  const r: PowerSystemRecord = json.records?.[0] ?? {}
+  const { records } = await res.json() as { records: PowerSystemRecord[] }
+  // The newest minute can be incomplete. Never add missing MW as zero or
+  // combine readings from different minutes to manufacture a complete row.
+  const now = Date.now()
+  const r = records.find((row) => {
+    const age = now - Date.parse(row.Minutes1UTC + 'Z')
+    return age >= -60_000 && age <= 10 * 60_000 && [
+      row.OffshoreWindPower, row.OnshoreWindPower, row.SolarPower,
+      row.ProductionLt100MW, row.ProductionGe100MW, row.Exchange_Sum, row.CO2Emission,
+    ].every(Number.isFinite)
+  })
+  if (!r) throw new Error('Energinet: no recent complete power measurement')
 
-  const windOffshore = r.OffshoreWindPower ?? 0
-  const windOnshore = r.OnshoreWindPower ?? 0
+  const windOffshore = r.OffshoreWindPower!
+  const windOnshore = r.OnshoreWindPower!
   const wind = windOffshore + windOnshore
-  const solar = r.SolarPower ?? 0
-  const bio = r.ProductionLt100MW ?? 0
-  const thermal = r.ProductionGe100MW ?? 0
-  const hydro = 0
-  const total = wind + solar + bio + thermal + hydro
+  const solar = r.SolarPower!
+  const smallPlants = r.ProductionLt100MW!
+  const largePlants = r.ProductionGe100MW!
+  const total = wind + solar + smallPlants + largePlants
 
-  const renewablesPct = total > 0 ? Math.round(((wind + solar) / total) * 100) : 0
+  if (total <= 0) throw new Error('Energinet: invalid national production')
+  const renewablesPct = Math.round(((wind + solar) / total) * 100)
 
   // Per-neighbor flows: DK1_DK2 is an internal domestic transfer, not a
-  // border flow, so it's excluded here (it's still folded into Exchange_Sum
-  // upstream, which we pass through untouched).
+  // border flow. Pass through the national Exchange_Sum separately.
   const flowInputs: { label: string; mw: number | null }[] = [
     { label: 'DE', mw: sumNullable(r.Exchange_DK1_DE, r.Exchange_DK2_DE) },
     {
@@ -65,7 +75,7 @@ export async function fetchEnergyData(): Promise<EnergyData> {
   ]
 
   const flows = flowInputs
-    .filter((f): f is { label: string; mw: number } => f.mw !== null)
+    .filter((f): f is { label: string; mw: number } => Number.isFinite(f.mw))
     .map((f) => ({ label: f.label, mw: Math.round(f.mw) }))
     .sort((a, b) => Math.abs(b.mw) - Math.abs(a.mw))
 
@@ -73,25 +83,29 @@ export async function fetchEnergyData(): Promise<EnergyData> {
     production: {
       wind: Math.round(wind),
       solar: Math.round(solar),
-      bio: Math.round(bio),
-      thermal: Math.round(thermal),
-      hydro,
+      smallPlants: Math.round(smallPlants),
+      largePlants: Math.round(largePlants),
+      // Retain the three old chart keys for consumers of the original API.
+      bio: Math.round(smallPlants),
+      thermal: Math.round(largePlants),
+      hydro: 0,
+      hydroAvailable: false,
       total: Math.round(total),
     },
     windOffshore: Math.round(windOffshore),
     windOnshore: Math.round(windOnshore),
     exchange: {
-      sum: Math.round(r.Exchange_Sum ?? 0),
+      sum: Math.round(r.Exchange_Sum!),
       flows,
     },
-    co2: Math.round(r.CO2Emission ?? 0),
+    co2: Math.round(r.CO2Emission!),
     renewablesPct,
-    updatedAt: r.Minutes1DK ?? new Date().toISOString(),
+    partial: flows.length !== flowInputs.length || r !== records[0],
+    updatedAt: new Date(r.Minutes1UTC + 'Z').toISOString(),
   }
-}
+})
 
 function sumNullable(...values: (number | null)[]): number | null {
-  const present = values.filter((v): v is number => v !== null)
-  if (present.length === 0) return null
-  return present.reduce((a, b) => a + b, 0)
+  if (!values.every((v): v is number => Number.isFinite(v))) return null
+  return values.reduce((a, b) => a + b, 0)
 }

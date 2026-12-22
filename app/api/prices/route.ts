@@ -6,12 +6,12 @@ export async function GET() {
 
   try {
     const data = await fetchElectricityPrices()
-    return NextResponse.json({ data, updatedAt })
+    return NextResponse.json({ data, updatedAt: data.updatedAt })
   } catch (error) {
     console.error('[api/prices]', error)
     return NextResponse.json(
       { data: null, error: 'Upstream fetch failed', updatedAt },
-      { status: 500 }
+      { status: 502 }
     )
   }
 }

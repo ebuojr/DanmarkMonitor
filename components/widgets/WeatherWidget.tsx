@@ -1,82 +1,86 @@
 'use client'
 
-import { useWeather } from '@/lib/hooks/useWeather'
-import type { WeatherStation } from '@/lib/types/weather'
-import { WidgetSkeleton, WidgetError } from '@/components/ui/widget-state'
+import { ChevronRight, MapPin, Wind, MoveUpRight } from 'lucide-react'
+import type { CityWeather } from '@/lib/hooks/useCityWeather'
+import type { WeatherResponse } from '@/lib/types/weather'
+import { describeWeather } from '@/lib/forecast'
+import { formatNumber, timeLabel, dateLabel } from '@/lib/display'
+import { Horizon, WeatherSymbol } from '@/components/dashboard/WeatherArt'
+import { WarningsWidget } from './WarningsWidget'
 
-const MAJOR_CITIES = [
-  { name: 'København', lat: 55.676, lon: 12.569 },
-  { name: 'Aarhus', lat: 56.162, lon: 10.204 },
-  { name: 'Odense', lat: 55.396, lon: 10.388 },
-  { name: 'Aalborg', lat: 57.048, lon: 9.917 },
-  { name: 'Esbjerg', lat: 55.467, lon: 8.452 },
-]
-
-function nearestStation(stations: WeatherStation[], lat: number, lon: number): WeatherStation | null {
-  if (stations.length === 0) return null
-  return stations.reduce((best, s) => {
-    const d = (s.lat - lat) ** 2 + (s.lon - lon) ** 2
-    const bd = (best.lat - lat) ** 2 + (best.lon - lon) ** 2
-    return d < bd ? s : best
-  })
+export function WeatherHero({ place, loading, onClick }: { place: CityWeather; loading: boolean; onClick: () => void }) {
+  const { current, temperature, wind, city, station } = place
+  return (
+    <button className="weather-hero" onClick={onClick}>
+      <Horizon />
+      <span className="hero-city"><MapPin size={16} /> <span className="sr-only">Se vejret i </span>{city.name}<ChevronRight size={16} /> </span>
+      <span className="hero-reading">
+        {temperature == null ? '–' : Math.round(temperature) + '°'}
+        {current?.symbol && <span aria-hidden={!!station}><WeatherSymbol symbol={current.symbol} size={40} /></span>}
+      </span>
+      <span className="hero-text">
+        {temperature == null ? loading ? 'Henter vejret…' : 'Ingen måling' : !station ? 'Prognose' : describeWeather(current?.symbol ?? '') || 'DMI'}
+        {wind != null && <span><Wind size={14} />{formatNumber(wind, 1)} m/s</span>}
+      </span>
+    </button>
+  )
 }
 
-export function WeatherWidget() {
-  const { data, isLoading, error } = useWeather()
+interface Props {
+  place: CityWeather
+  conditions: CityWeather[]
+  weather: WeatherResponse | undefined
+  warningsCurrent: boolean
+  loading: boolean
+  onCitySelect: (name: string) => void
+  onFocus: (city: CityWeather['city']) => void
+}
 
-  if (isLoading) {
-    return <WidgetSkeleton lines={5} />
-  }
-
-  if (error || !data?.data) {
-    return <WidgetError label="Vejrdata utilgængelig" />
-  }
-
-  const { stations, warnings } = data.data
-  const stationsWithTemp = stations.filter((s) => s.temperature !== undefined)
-
-  const cityTemps = MAJOR_CITIES.map((city) => {
-    const station = nearestStation(stationsWithTemp, city.lat, city.lon)
-    return { city: city.name, temp: station?.temperature ?? null }
-  })
-
-  const avgTemp =
-    stationsWithTemp.length > 0
-      ? stationsWithTemp.reduce((sum, s) => sum + s.temperature!, 0) / stationsWithTemp.length
-      : null
-
+export function WeatherWidget({ place, conditions, weather, warningsCurrent, loading, onCitySelect, onFocus }: Props) {
+  const { station, forecast, upcoming, city, current } = place
   return (
-    <div className="space-y-3">
-      {avgTemp !== null && (
-        <div className="flex items-baseline justify-between">
-          <span className="text-2xl font-bold tabular-nums">{avgTemp.toFixed(1)}°C</span>
-          <span className="text-xs text-muted-foreground">{stationsWithTemp.length} stationer</span>
-        </div>
-      )}
-
-      <div className="space-y-1">
-        {cityTemps.map(({ city, temp }) => (
-          <div key={city} className="flex items-center justify-between text-sm">
-            <span className="text-muted-foreground">{city}</span>
-            <span className="font-mono tabular-nums font-medium">
-              {temp != null ? `${temp.toFixed(1)}°C` : '–'}
-            </span>
-          </div>
-        ))}
+    <div className="detail-block weather-detail">
+      <div className="city-select">
+        <MapPin size={17} />
+        <select aria-label="Vælg by" value={city.name} onChange={event => onCitySelect(event.target.value)}>
+          {conditions.map(item => <option key={item.city.name}>{item.city.name}</option>)}
+        </select>
+        <button className="text-action" onClick={() => onFocus(city)}>Vis på kort <MoveUpRight size={14} /></button>
       </div>
-
-      {warnings.length > 0 && (
-        <div className="space-y-1 pt-1 border-t border-border">
-          {warnings.slice(0, 3).map((w) => (
-            <div
-              key={w.id}
-              className="rounded-md bg-destructive/10 px-2 py-1 text-xs text-destructive"
-            >
-              <span className="font-medium">{w.event}</span>
-              {w.area && <span className="text-destructive/70"> — {w.area}</span>}
+      <WarningsWidget data={weather?.data} current={warningsCurrent} loading={loading && !weather} />
+      {station ? <>
+        <h3>Seneste måling</h3>
+        <div className="station-reading">
+          <div className="large-reading">{formatNumber(station.temperature, 1)}°</div>
+          <div>
+            {station.windSpeed != null && <p>Vind {formatNumber(station.windSpeed, 1)} m/s</p>}
+            {station.humidity != null && <p>Luftfugtighed {Math.round(station.humidity)} %</p>}
+          </div>
+        </div>
+        <p className="source">DMI · {station.name} · {timeLabel(station.observedAt ?? weather?.data?.updatedAt)}</p>
+      </> : !loading && <p className="subtle">Der er ingen nyere DMI-måling inden for 30 km.</p>}
+      <h3>Timeprognose</h3>
+      {current?.symbol && <p className="subtle">{describeWeather(current.symbol)} den næste time</p>}
+      {!forecast || !upcoming.length ? <p className="subtle">{loading ? 'Henter prognosen…' : 'Prognosen er ikke tilgængelig.'}</p> : <>
+        <div className="hour-strip">
+          {upcoming.slice(0, 5).map(hour => (
+            <div key={hour.time}>
+              <time dateTime={hour.time}>{timeLabel(hour.time).slice(0, 2)}</time>
+              <WeatherSymbol symbol={hour.symbol} size={29} />
+              <b>{Math.round(hour.temperature)}°</b>
             </div>
           ))}
         </div>
+        <p className="source">Prognose fra <a href="https://www.met.no/" target="_blank" rel="noopener noreferrer">MET Norway</a>
+          {' · '}{dateLabel(forecast.issued)} {timeLabel(forecast.issued)} · Afrundet · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></p>
+      </>}
+      <h3>Andre byer</h3>
+      {conditions.filter(c => c.city !== city).map(item =>
+        <button key={item.city.name} className="city-row" onClick={() => onCitySelect(item.city.name)}>
+          <WeatherSymbol symbol={item.current?.symbol} />{item.city.name}
+          <span>{item.station ? 'DMI' : item.current && 'Prognose'}</span>
+          <b>{item.temperature == null ? '–' : Math.round(item.temperature) + '°'}</b><ChevronRight size={15}/>
+        </button>
       )}
     </div>
   )

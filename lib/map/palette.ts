@@ -25,6 +25,7 @@ export const VEHICLE_TYPES: VehicleTypeDef[] = [
   // fabricate positions from headways.
   { type: 'metro',    label: 'Metro / Letbane', color: '#a78bfa', note: 'netværkslinjer' },
   { type: 'bus',      label: 'Bus',         color: '#4ade80' },
+  { type: 'ferry',    label: 'Færge',       color: '#22d3ee' },
   { type: 'other',    label: 'Andet',       color: '#94a3b8' },
 ]
 

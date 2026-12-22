@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import type { GeoJSON } from 'geojson'
-
-export const revalidate = 60
+import type { RoadFeature } from '@/lib/types/roadtraffic'
+import { cacheFeed } from '@/lib/api/feed-cache'
 
 const ENDPOINTS: { category: string; url: string }[] = [
   { category: 'roadblocks',                  url: 'https://storage.googleapis.com/trafikkort-data/geojson/25832/current-roadblocks.point.json' },
@@ -43,37 +43,66 @@ function utm32nToWgs84(E: number, N: number): [number, number] {
   return [lon * 180 / Math.PI, lat * 180 / Math.PI]
 }
 
-async function fetchCategory(category: string, url: string): Promise<GeoJSON.Feature[]> {
-  try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(8000) })
-    if (!res.ok) return []
-    const fc = await res.json() as GeoJSON.FeatureCollection
-    return fc.features
-      .filter((f) => {
-        const p = f.properties ?? {}
-        return p.visible !== 'false' && p.suspended !== 'true'
-      })
-      .map((f) => {
-        const geom = f.geometry as GeoJSON.Point
-        const [E, N] = geom.coordinates
-        const [lon, lat] = utm32nToWgs84(E, N)
-        return {
-          ...f,
-          geometry: { type: 'Point' as const, coordinates: [lon, lat] },
-          properties: { ...f.properties, category },
-        }
-      })
-  } catch {
-    return []
+async function fetchCategory(category: string, url: string) {
+  const res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(5000) })
+  if (!res.ok) throw new Error(`Traffic ${category} fetch failed: ${res.status}`)
+  const fc = await res.json() as GeoJSON.FeatureCollection
+  if (!Array.isArray(fc.features)) throw new Error('Invalid traffic collection')
+  const features: RoadFeature[] = []
+  let invalid = 0
+  for (const feature of fc.features) {
+    const p = feature?.properties
+    const geometry = feature?.geometry
+    if (!p || geometry?.type !== 'Point') {
+      invalid++
+      continue
+    }
+    if (String(p.visible) === 'false' || String(p.suspended) === 'true' || String(p.future) === 'true') continue
+    const [east, north] = geometry.coordinates ?? []
+    if (!Number.isFinite(east) || !Number.isFinite(north)) {
+      invalid++
+      continue
+    }
+    const [lon, lat] = utm32nToWgs84(east, north)
+    if (!(lon > 5 && lon < 16 && lat > 54 && lat < 58)) {
+      invalid++
+      continue
+    }
+    const text = (value: unknown) => typeof value === 'string' ? value : ''
+    const featureId = text(p.featureId) || String(feature.id ?? `${east},${north},${text(p.header)},${text(p.beginPeriod)}`)
+    features.push({
+      geometry: { type: 'Point', coordinates: [lon, lat] },
+      type: 'Feature',
+      properties: {
+        featureId, category, title: text(p.title), header: text(p.header),
+        kommune: text(p.kommune), description: text(p.description), direction: text(p.direction),
+        beginPeriod: text(p.beginPeriod), endPeriod: text(p.endPeriod),
+      },
+    })
   }
+  if (invalid && !features.length) throw new Error('No usable traffic points')
+  return { features, invalid }
 }
 
-export async function GET() {
-  const results = await Promise.all(ENDPOINTS.map(({ category, url }) => fetchCategory(category, url)))
-  const features = results.flat()
-
-  return NextResponse.json({
-    data: { features },
+const fetchRoadTraffic = cacheFeed(60, async () => {
+  const results = await Promise.allSettled(ENDPOINTS.map(({ category, url }) => fetchCategory(category, url)))
+  const unavailableCategories = results.flatMap((r, i) => r.status === 'rejected' ? [ENDPOINTS[i].category] : [])
+  if (unavailableCategories.length === ENDPOINTS.length) throw new Error('All road feeds unavailable')
+  const features = results.flatMap((r) => r.status === 'fulfilled' ? r.value.features : [])
+  const partial = results.some((r) => r.status === 'rejected' || r.value.invalid > 0)
+  return {
+    data: { features, unavailableCategories, partial },
     updatedAt: new Date().toISOString(),
-  })
+  }
+})
+
+export async function GET() {
+  try {
+    return NextResponse.json(await fetchRoadTraffic())
+  } catch {
+    return NextResponse.json(
+      { data: null, error: 'Road feeds unavailable', updatedAt: new Date().toISOString() },
+      { status: 502 }
+    )
+  }
 }

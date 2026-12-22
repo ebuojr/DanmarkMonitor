@@ -1,27 +1,78 @@
-import type { WeatherStation, WeatherWarning, WarningSeverity } from '@/lib/types/weather'
+import type { WeatherData, WeatherStation, WeatherWarning, WarningSeverity } from '@/lib/types/weather'
+import { cacheFeed } from '@/lib/api/feed-cache'
 
-const BASE_URL = 'https://opendataapi.dmi.dk/v2/metObs'
+const BASE_URL = 'https://opendataapi.dmi.dk/v2/metObs/collections'
 const DENMARK_BBOX = '7,54,16,58'
+const WARNINGS_URL = 'https://www.dmi.dk/dmidk_byvejrWS/rest/json/Danmark/DK/WarningOverview'
 
-interface DmiObservationFeature {
-  type: 'Feature'
-  id: string
+interface DmiFeature {
   geometry: { type: 'Point'; coordinates: [number, number] }
-  properties: {
-    stationId: string
-    parameterId: string
-    observed: string
-    value: number
-  }
+  properties: { stationId: string; parameterId: string; observed: string; value: number }
 }
 
-// DMI's official Open Data CAP warnings collection requires an API key and
-// is unreachable keyless, so warnings come instead from the undocumented
-// site API the dmi.dk warnings page itself consumes (no key, returns an
-// all-null payload when nothing is active — the common case). Item field
-// names verified against DMI's own fixtures. Every field optional; soft-fail
-// to "no warnings" like the app's other scraped surfaces.
-const WARNINGS_URL = 'https://www.dmi.dk/dmidk_byvejrWS/rest/json/Danmark/DK/WarningOverview'
+async function fetchDmi(url: string) {
+  const res = await fetch(url, {
+    cache: 'no-store', signal: AbortSignal.timeout(5000), headers: { Accept: 'application/json' },
+  })
+  if (!res.ok) throw new Error(`DMI fetch failed: ${res.status}`)
+  return res.json()
+}
+
+// Station records have historical versions, so ask which are active now.
+const fetchStationNames = cacheFeed(86_400, async () => {
+  const query = new URLSearchParams({
+    bbox: DENMARK_BBOX, status: 'Active', datetime: new Date().toISOString(), limit: '1000',
+  })
+  const { features } = await fetchDmi(`${BASE_URL}/station/items?${query}`)
+  const names = new Map<string, string>()
+  for (const { properties } of features) {
+    if (properties?.stationId && typeof properties.name === 'string') {
+      names.set(properties.stationId, properties.name.trim())
+    }
+  }
+  if (!names.size) throw new Error('DMI: station metadata unavailable')
+  return names
+})
+
+async function measurements(parameterId: string): Promise<Map<string, DmiFeature>> {
+  const query = new URLSearchParams({ parameterId, period: 'latest-hour', bbox: DENMARK_BBOX, limit: '1000' })
+  const { features } = await fetchDmi(`${BASE_URL}/observation/items?${query}`)
+  const latest = new Map<string, DmiFeature>()
+  const now = Date.now()
+  for (const feature of features as DmiFeature[]) {
+    const p = feature?.properties
+    if (!p?.stationId || p.parameterId !== parameterId || !Number.isFinite(p.value)) continue
+    const [lon, lat] = feature.geometry?.coordinates ?? []
+    if (!(Number.isFinite(lon) && lon >= 7 && lon <= 16 && Number.isFinite(lat) && lat >= 54 && lat <= 58)) continue
+    const at = Date.parse(p.observed)
+    if (!Number.isFinite(at) || now - at > 30 * 60_000 || at > now + 60_000) continue
+    const previous = latest.get(p.stationId)
+    if (!previous || at > Date.parse(previous.properties.observed)) latest.set(p.stationId, feature)
+  }
+  if (!latest.size) throw new Error(`DMI: no recent ${parameterId} observations`)
+  return latest
+}
+
+const fetchObservations = cacheFeed(300, async () => {
+  const [temperature, wind, humidity, names] = await Promise.allSettled([
+    measurements('temp_dry'), measurements('wind_speed'), measurements('humidity'), fetchStationNames(),
+  ])
+  if (temperature.status === 'rejected') throw temperature.reason
+  const stations: WeatherStation[] = []
+  for (const [stationId, feature] of temperature.value) {
+    const [lon, lat] = feature.geometry.coordinates
+    stations.push({
+      stationId, lon, lat,
+      name: (names.status === 'fulfilled' && names.value.get(stationId)) || stationId,
+      temperature: feature.properties.value,
+      observedAt: feature.properties.observed,
+      windSpeed: wind.status === 'fulfilled' ? wind.value.get(stationId)?.properties.value : undefined,
+      humidity: humidity.status === 'fulfilled' ? humidity.value.get(stationId)?.properties.value : undefined,
+    })
+  }
+  const partial = [wind, humidity, names].some((r) => r.status === 'rejected')
+  return { stations, partial }
+})
 
 interface RawWarning {
   warningText?: string | null
@@ -33,66 +84,56 @@ interface RawWarning {
   additionalText?: string | null
 }
 
-interface RawWarningOverview {
-  warnings?: RawWarning[] | null
-}
-
-// DMI category 1–4 -> the app's severity scale.
-function categoryToSeverity(category: string | number | null | undefined): WarningSeverity {
-  const n = typeof category === 'string' ? parseInt(category, 10) : category ?? 0
+function categoryToSeverity(category: RawWarning['category']): WarningSeverity {
+  const n = Number(category)
   if (n >= 4) return 'extreme'
   if (n === 3) return 'severe'
   if (n === 2) return 'moderate'
   return 'minor'
 }
 
-export async function fetchWeatherObservations(): Promise<WeatherStation[]> {
-  const url = new URL(`${BASE_URL}/collections/observation/items`)
-  url.searchParams.set('parameterId', 'temp_dry')
-  url.searchParams.set('period', 'latest-hour')
-  url.searchParams.set('bbox', DENMARK_BBOX)
-  url.searchParams.set('limit', '300')
-
-  const res = await fetch(url.toString(), { next: { revalidate: 600 } })
-  if (!res.ok) throw new Error(`DMI obs fetch failed: ${res.status}`)
-
-  const data = await res.json()
-  const features: DmiObservationFeature[] = data.features ?? []
-
-  const stationMap = new Map<string, WeatherStation>()
-  for (const f of features) {
-    const { stationId, value } = f.properties
-    const [lon, lat] = f.geometry.coordinates
-    if (!stationMap.has(stationId)) {
-      stationMap.set(stationId, { stationId, name: stationId, lat, lon })
-    }
-    stationMap.get(stationId)!.temperature = value
+export function parseWarnings(data: { warnings?: RawWarning[] | null; maxCategory?: number | null }): WeatherWarning[] {
+  // WarningOverview's normal quiet response has null warnings AND maxCategory.
+  // Never interpret an unknown response or a positive category as an all-clear.
+  if (data.warnings === null && data.maxCategory === null) return []
+  if (!Array.isArray(data.warnings) || (!data.warnings.length && data.maxCategory)) {
+    throw new Error('DMI: unexpected warning overview')
   }
-
-  return Array.from(stationMap.values())
+  return data.warnings.map((w, index) => {
+    const event = w.warningText?.trim() || w.warningTitle?.trim()
+    if (!event) throw new Error('DMI: missing warning title')
+    return {
+      id: `${event}-${w.area ?? ''}-${index}`,
+      severity: categoryToSeverity(w.category),
+      event,
+      area: w.area?.trim() ?? '',
+      description: w.additionalText?.replace(/\s+/g, ' ').trim() ?? '',
+      onset: w.validFromText?.trim() ?? '',
+      expires: w.validToText?.trim() ?? '',
+    }
+  })
 }
 
-export async function fetchWeatherWarnings(): Promise<WeatherWarning[]> {
-  try {
-    const res = await fetch(WARNINGS_URL, {
-      headers: { 'User-Agent': 'Mozilla/5.0', Accept: 'application/json' },
-      next: { revalidate: 120 },
-    })
-    if (!res.ok) return []
-    const data = (await res.json()) as RawWarningOverview
-    const list = Array.isArray(data.warnings) ? data.warnings : []
-    return list.map((w, i) => ({
-      id: `${w.warningText ?? w.warningTitle ?? 'varsel'}-${w.area ?? ''}-${i}`,
-      severity: categoryToSeverity(w.category),
-      event: (w.warningText || w.warningTitle || 'Vejrvarsel').trim(),
-      area: (w.area || '').trim(),
-      description: (w.additionalText || '').replace(/\s+/g, ' ').trim(),
-      onset: (w.validFromText || '').trim(),
-      expires: (w.validToText || '').trim(),
-    }))
-  } catch {
-    // Undocumented feed — network/timeout/shape drift reads as "no warnings".
-    console.warn('[dmi] warnings fetch/parse failed — treating as no warnings')
-    return []
+// Keep the successful check time with the result, even when the response
+// contains zero warnings. Station observation time is a different clock.
+const fetchWarnings = cacheFeed(120, async () => ({
+  items: parseWarnings(await fetchDmi(WARNINGS_URL)),
+  checkedAt: new Date().toISOString(),
+}))
+
+export async function fetchWeatherData(): Promise<WeatherData> {
+  const [obs, warnings] = await Promise.allSettled([fetchObservations(), fetchWarnings()])
+  if (obs.status === 'rejected' && warnings.status === 'rejected') throw obs.reason
+  const stations = obs.status === 'fulfilled' ? obs.value.stations : []
+  return {
+    stations,
+    warnings: warnings.status === 'fulfilled' ? warnings.value.items : [],
+    warningsCheckedAt: warnings.status === 'fulfilled' ? warnings.value.checkedAt : undefined,
+    stationsAvailable: obs.status === 'fulfilled',
+    warningsAvailable: warnings.status === 'fulfilled',
+    partial: obs.status === 'rejected' || obs.value.partial || warnings.status === 'rejected',
+    updatedAt: stations.length
+      ? new Date(Math.max(...stations.map((s) => Date.parse(s.observedAt!)))).toISOString()
+      : new Date().toISOString(),
   }
 }

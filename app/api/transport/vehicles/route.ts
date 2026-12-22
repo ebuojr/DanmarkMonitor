@@ -1,62 +1,48 @@
 import { NextResponse } from 'next/server'
-import { fetchVehiclePositions } from '@/lib/api/hafas'
-import type { ViewportBbox } from '@/lib/api/hafas'
-import type { Vehicle } from '@/lib/types/transport'
+import { fetchVehiclePositions, type ViewportBbox } from '@/lib/api/hafas'
+import type { VehicleData } from '@/lib/types/transport'
 
-// Per-instance TTL cache: the upstream livemap fetch is a POST with a
-// viewport-varying URL, so Next's Data Cache can never dedup it. This
-// collapses one user's rapid pans, multi-tab usage, and warm-instance
-// concurrency into one upstream hit per bbox per TTL window.
-const cache = new Map<string, { at: number; vehicles: Vehicle[]; updatedAt: string }>()
+// Share the in-flight pair of HAFAS requests for a viewport, including the
+// coverage flags. Keep the cache bounded even for arbitrary client bboxes.
+const cache = new Map<string, { at: number; request: Promise<VehicleData> }>()
 const TTL_MS = 15_000
-const PRUNE_AGE_MS = 5 * 60_000
 const MAX_ENTRIES = 50
 
 export async function GET(request: Request) {
   const updatedAt = new Date().toISOString()
   const { searchParams } = new URL(request.url)
-  const minLon = parseFloat(searchParams.get('minLon') ?? '')
-  const maxLon = parseFloat(searchParams.get('maxLon') ?? '')
-  const minLat = parseFloat(searchParams.get('minLat') ?? '')
-  const maxLat = parseFloat(searchParams.get('maxLat') ?? '')
-  const viewport: ViewportBbox | undefined =
-    [minLon, maxLon, minLat, maxLat].every(isFinite)
-      ? { minLon, maxLon, minLat, maxLat }
-      : undefined
-
-  const key = viewport
-    ? [viewport.minLon, viewport.maxLon, viewport.minLat, viewport.maxLat]
-        .map((v) => v.toFixed(2))
-        .join(',')
-    : 'dk'
-
-  const now = Date.now()
-  const hit = cache.get(key)
-  if (hit && now - hit.at < TTL_MS) {
-    return NextResponse.json({ data: { vehicles: hit.vehicles, updatedAt: hit.updatedAt }, updatedAt: hit.updatedAt })
+  const bounds = ['minLon', 'maxLon', 'minLat', 'maxLat'].map((key) => searchParams.get(key))
+  let viewport: ViewportBbox | undefined
+  if (bounds.some((bound) => bound !== null)) {
+    const [minLon, maxLon, minLat, maxLat] = bounds.map((bound) => bound?.trim() ? Number(bound) : NaN)
+    if (!(minLon >= -180 && maxLon <= 180 && minLon < maxLon &&
+          minLat >= -90 && maxLat <= 90 && minLat < maxLat)) {
+      return NextResponse.json({ data: null, error: 'Invalid viewport', updatedAt }, { status: 400 })
+    }
+    viewport = { minLon, maxLon, minLat, maxLat }
   }
 
-  try {
-    const vehicles = await fetchVehiclePositions(viewport)
-    // Prune stale entries; the bbox key space is user-controlled input,
-    // so without this the map is a slow memory leak.
-    for (const [k, v] of cache) {
-      if (now - v.at > PRUNE_AGE_MS) cache.delete(k)
-    }
-    // Hard size cap: varied attacker-controlled bboxes could otherwise grow
-    // the map arbitrarily within the prune window. Evict oldest-inserted.
-    while (cache.size >= MAX_ENTRIES) {
+  const key = viewport ? Object.values(viewport).join(',') : 'dk'
+  const now = Date.now()
+  let entry = cache.get(key)
+  if (!entry || now - entry.at >= TTL_MS) {
+    cache.delete(key)
+    if (cache.size >= MAX_ENTRIES) {
       const oldest = cache.keys().next().value
-      if (oldest === undefined) break
-      cache.delete(oldest)
+      if (oldest !== undefined) cache.delete(oldest)
     }
-    cache.set(key, { at: now, vehicles, updatedAt })
-    return NextResponse.json({ data: { vehicles, updatedAt }, updatedAt })
+    entry = { at: now, request: fetchVehiclePositions(viewport) }
+    cache.set(key, entry)
+  }
+  try {
+    const data = await entry.request
+    return NextResponse.json({ data, updatedAt: data.updatedAt })
   } catch (error) {
+    if (cache.get(key) === entry) cache.delete(key)
     console.error('[api/transport/vehicles]', error)
     return NextResponse.json(
       { data: null, error: 'Upstream fetch failed', updatedAt },
-      { status: 500 }
+      { status: 502 }
     )
   }
 }

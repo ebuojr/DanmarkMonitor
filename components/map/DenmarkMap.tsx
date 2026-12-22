@@ -1,44 +1,61 @@
 'use client'
 
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
+import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import maplibregl from 'maplibre-gl'
 import type { GeoJSON } from 'geojson'
 import { Wind, Sun, X, AlertTriangle } from 'lucide-react'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { Separator } from '@/components/ui/separator'
 import { useWeather } from '@/lib/hooks/useWeather'
+import { useShips } from '@/lib/hooks/useShips'
+import { dateLabel } from '@/lib/display'
 import { useVehicles } from '@/lib/hooks/useVehicles'
 import { useJourney } from '@/lib/hooks/useJourney'
 import { useRoadTraffic } from '@/lib/hooks/useRoadTraffic'
-import { useFlights } from '@/lib/hooks/useFlights'
+import { useFlightTracking } from '@/lib/hooks/useFlightTracking'
+import { useAirportBoard } from '@/lib/hooks/useAirportBoard'
+import { boardKey } from '@/lib/boardDisplay'
+import { matchBoardFlight, type BoardSelection } from '@/lib/flightNavigation'
+import { BoardRoute } from './BoardRoute'
 import { WIND_TURBINES_GEOJSON } from '@/lib/data/wind-turbines'
 import { METRO_LINES_GEOJSON } from '@/lib/data/metro-lines'
 import { SOLAR_PARKS_GEOJSON } from '@/lib/data/solar-parks'
 import { JourneyPanel } from '@/components/map/JourneyPanel'
 import { FlightPanel } from '@/components/map/FlightPanel'
-import { MapLegend } from '@/components/map/MapLegend'
+import { CityMarkers } from './CityMarkers'
+import { MunicipalityLayer } from './MunicipalityLayer'
+import { ShipLayer, shipLayer } from './ShipLayer'
+import type { StatControls } from '@/lib/hooks/useStatistics'
+import { planeCanvas, planeIcon } from '@/lib/map/planeIcon'
+import { roadLocation, selectedIncident } from '@/lib/roads'
+import type { RoadKey } from '@/lib/types/roadtraffic'
+import { observeViewport } from '@/lib/map/viewport'
+import type { CityWeather } from '@/lib/hooks/useCityWeather'
 import { CollapseChevron } from '@/components/map/CollapseChevron'
 import { createSourceAnimator, type SourceAnimator } from '@/lib/map/animateSource'
 import { getBaseStyle, MAP_FONT, type MapStyle } from '@/lib/map/baseStyles'
 
 export type { MapStyle } from '@/lib/map/baseStyles'
-import type { VehicleType } from '@/lib/types/transport'
+import type { JourneyStop, VehicleType } from '@/lib/types/transport'
+import type { AirportCode } from '@/lib/types/flights'
 import { VEHICLE_TYPES, TYPE_COLOR, VEHICLE_COLOR_EXPR, ROAD_CATEGORIES, ROAD_COLOR_EXPR } from '@/lib/map/palette'
 
 type TurbineProps = { name: string; capacity_mw: number; turbines: number; year: number }
 type SolarProps = { name: string; capacity_mw: number; year: number | null }
-type RoadProps = { category: string; title: string; header: string; kommune: string; direction: string; beginPeriod: string; endPeriod: string; description: string }
 
 type PopupInfo =
   | ({ kind: 'turbine' } & TurbineProps)
   | ({ kind: 'solar' } & SolarProps)
   | { kind: 'vehicle'; jid: string; name: string; type: VehicleType; destination: string }
-  | ({ kind: 'road' } & RoadProps)
+  | ({ kind: 'road' } & RoadKey)
 
 // One selection at a time — clicking a vehicle or a flight clears the other;
 // closing the popup clears this too. This is the extension point future
 // programmatic-selection features (e.g. search) will drive.
-type Selected = { kind: 'vehicle'; jid: string } | { kind: 'flight'; id: string } | null
+type Selected = { kind: 'vehicle'; jid: string; stop?: JourneyStop } | { kind: 'flight'; id: string }
+  | { kind: 'board'; selection: BoardSelection }
+  | { kind: 'ship'; id: number }
+  | { kind: 'point'; label: string; lon: number; lat: number } | null
 
 // Search (and any future programmatic caller) drives the map through this
 // single handle — same PopupInfo/`selected` state the click handlers set, so
@@ -52,30 +69,40 @@ type Selected = { kind: 'vehicle'; jid: string } | { kind: 'flight'; id: string 
 export type FocusTarget =
   | { kind: 'vehicle'; jid: string; lon: number; lat: number; name: string; type: VehicleType; destination: string }
   | { kind: 'flight'; id: string; lon: number; lat: number }
+  | { kind: 'ship'; id: number; lon: number; lat: number }
   | { kind: 'turbine'; lon: number; lat: number; props: TurbineProps }
   | { kind: 'solar'; lon: number; lat: number; props: SolarProps }
-  | { kind: 'road'; lon: number; lat: number; props: RoadProps }
-  | { kind: 'point'; lon: number; lat: number; zoom?: number }
+  | { kind: 'road'; lon: number; lat: number; props: RoadKey }
+  | { kind: 'point'; lon: number; lat: number; zoom?: number; label?: AirportCode }
+  | { kind: 'board'; selection: BoardSelection }
 
 export interface DenmarkMapHandle {
   focus(target: FocusTarget): void
+  home(): void
+  clear(): void
+  zoom(direction: 1 | -1): void
+  /** Turns a tilted statistics map an eighth of a circle. */
+  rotate(): void
 }
 
 function stripHtml(html: string): string {
   return html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()
 }
 
-export type LayerType = 'weather' | 'energy' | 'transport' | 'roadtraffic' | 'flights'
+export type LayerType = 'weather' | 'energy' | 'transport' | 'roadtraffic' | 'flights' | 'ships'
 
 interface Props {
+  statistics?: StatControls & { columns: boolean }
   activeLayers: Set<LayerType>
   mapStyle: MapStyle
   vehicleTypes: Set<VehicleType>
   roadCategories: Set<string>
   onVehicleTypeToggle: (type: VehicleType) => void
-  onVehicleTypesReset: () => void
+  cities: CityWeather[]
+  selectedCity: string
+  onCitySelect: (name: string) => void
+  onDeselect: () => void
   onRoadCategoryToggle: (category: string) => void
-  onRoadCategoriesReset: () => void
 }
 
 const DENMARK_CENTER: [number, number] = [10.5, 56.3]
@@ -91,10 +118,10 @@ const BASE_CIRCLE_OPACITY = 0.82
 const DIMMED_OPACITY = 0.55
 const DIMMED_TEXT_OPACITY = 0.6
 // Zoom-interpolated radius shared by turbine/vehicle/road circles.
-const RADIUS_STOPS: [zoom: number, radius: number][] = [[5, 4], [9, 7], [12, 10]]
+const RADIUS_STOPS: [zoom: number, radius: number][] = [[5, 2.8], [7, 4], [9, 6], [12, 8]]
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const CIRCLE_RADIUS_EXPR: any[] = ['interpolate', ['linear'], ['zoom'], ...RADIUS_STOPS.flat()]
-const FLIGHT_RADIUS = 4
+const FLIGHT_SIZE = 0.65
 // Marker colors shared by their map layer, info-card icon and legend swatch.
 const TURBINE_COLOR = '#4ade80'
 const SOLAR_COLOR = '#facc15'
@@ -120,14 +147,20 @@ function bumpedRadiusExpr(matchExpr: any[], bump: number): any[] {
 // sources/layers — addDataLayers() re-adds them on every style.load.
 
 export const DenmarkMap = forwardRef<DenmarkMapHandle, Props>(function DenmarkMap({
-  activeLayers, mapStyle,
+  activeLayers, mapStyle, statistics,
   vehicleTypes, roadCategories,
-  onVehicleTypeToggle, onVehicleTypesReset,
-  onRoadCategoryToggle, onRoadCategoriesReset,
+  onVehicleTypeToggle, onRoadCategoryToggle,
+  cities, selectedCity, onCitySelect, onDeselect,
 }, ref) {
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<maplibregl.Map | null>(null)
-  const [mapReady, setMapReady] = useState(false)
+  const frameRef = useRef<HTMLDivElement>(null)
+  const viewportRef = useRef<ReturnType<typeof observeViewport> | null>(null)
+  const [mapReady, setMapReady] = useState<maplibregl.Map | null>(null)
+  const [unavailable, setUnavailable] = useState(false)
+  const pendingFocus = useRef<FocusTarget | null>(null)
+  const focusRef = useRef<DenmarkMapHandle['focus'] | null>(null)
+  const [marker, setMarker] = useState<[number, number] | null>(null)
   const [popupInfo, setPopupInfo] = useState<PopupInfo | null>(null)
   const setPopupRef = useRef(setPopupInfo)
   useEffect(() => { setPopupRef.current = setPopupInfo }, [])
@@ -143,16 +176,43 @@ export const DenmarkMap = forwardRef<DenmarkMapHandle, Props>(function DenmarkMa
   // switching selections (or reselecting after a deselect) fits again, but
   // data polls for the SAME selection don't re-fit.
   const fittedKeyRef = useRef<string | null>(null)
+  const vehicleSpot = useRef<{ jid: string; center: [number, number] } | null>(null)
   // Position tweening between polls — created in the map's load handler
   // (after their sources exist), disposed before map.remove().
   const vehicleAnimRef = useRef<SourceAnimator | null>(null)
   const flightAnimRef = useRef<SourceAnimator | null>(null)
 
-  const { data: weatherData } = useWeather()
-  const { data: vehicleData } = useVehicles(vehicleBbox)
-  const { data: roadTrafficData } = useRoadTraffic()
+  const weather = useWeather()
+  const sea = useShips(activeLayers.has('ships'), 60_000)
+  const transport = useVehicles(vehicleBbox, activeLayers.has('transport'))
+  const road = useRoadTraffic()
+  const weatherData = weather.error ? undefined : weather.data
+  const vehicleData = transport.error ? undefined : transport.data
+  const roadTrafficData = road.error ? undefined : road.data
+  const roadFeature = popupInfo?.kind === 'road'
+    ? selectedIncident(roadTrafficData?.data?.features, popupInfo) : undefined
+  const incident = roadFeature?.properties
   const { data: journeyData, isLoading: journeyLoading } = useJourney(selected?.kind === 'vehicle' ? selected.jid : null)
-  const { data: flightsData } = useFlights()
+  const flights = useFlightTracking(activeLayers.has('flights'))
+  const flightsData = flights.live
+  const requested = selected?.kind === 'board' ? selected.selection : null
+  const updates = useAirportBoard(requested?.airport ?? 'CPH', requested?.direction ?? 'D', !!requested)
+  const boardSelection = useMemo(() => {
+    if (!requested) return null
+    const key = boardKey(requested)
+    const flight = updates.data?.data?.flights.find(item => boardKey({ ...requested, flight: item }) === key)
+    return flight ? { ...requested, flight } : null
+  }, [requested, updates.data])
+  const tracked = boardSelection && !updates.error ? matchBoardFlight(boardSelection, flights.live, flights.now) : null
+  const selectedFlight = selected?.kind === 'flight' ? flightsData?.aircraft.find(a => a.id === selected.id) : null
+  const highlighted = selectedFlight ?? tracked
+  const trackedId = highlighted?.id
+  const flightLabel = requested?.flight.flightNo || highlighted?.callsign
+  const dismissRef = useRef(onDeselect)
+  dismissRef.current = onDeselect
+  useEffect(() => {
+    if (!pendingFocus.current && !popupInfo && !selected) onDeselect()
+  }, [popupInfo, selected, onDeselect])
 
   // Latest filter sets + enable callbacks, reachable from the map's `load`
   // closure and the selection helpers below without stale captures.
@@ -173,6 +233,10 @@ export const DenmarkMap = forwardRef<DenmarkMapHandle, Props>(function DenmarkMa
   // via search focus — hidden dots can't be clicked) re-enables that filter,
   // otherwise the cleanup effect would instantly close the fresh selection.
   const selectVehicle = (jid: string, name: string, type: VehicleType, destination: string) => {
+    // Otherwise the opening card would fit the whole country again.
+    viewportRef.current?.leaveOverview()
+    // Clicking the same vehicle again brings its route back into view.
+    fittedKeyRef.current = null
     if (!vehicleTypesRef.current.has(type)) onVehicleTypeToggleRef.current(type)
     setPopupRef.current({ kind: 'vehicle', jid, name, type, destination })
     setSelectedRef.current({ kind: 'vehicle', jid })
@@ -189,27 +253,68 @@ export const DenmarkMap = forwardRef<DenmarkMapHandle, Props>(function DenmarkMa
     setPopupRef.current({ kind: 'turbine', ...props })
     setSelectedRef.current(null)
   }
-  const selectRoad = (props: RoadProps) => {
-    if (!roadCategoriesRef.current.has(props.category)) onRoadCategoryToggleRef.current(props.category)
-    setPopupRef.current({ kind: 'road', ...props })
+  const selectRoad = ({ category, featureId }: RoadKey) => {
+    if (!roadCategoriesRef.current.has(category)) onRoadCategoryToggleRef.current(category)
+    setPopupRef.current({ kind: 'road', category, featureId })
     setSelectedRef.current(null)
   }
 
   useImperativeHandle(ref, () => ({
+    clear() {
+      pendingFocus.current = null
+      setPopupInfo(null)
+      setSelected(null)
+    },
+    home() {
+      pendingFocus.current = null
+      setPopupInfo(null)
+      setSelected(null)
+      viewportRef.current?.home()
+    },
+    zoom(direction) {
+      viewportRef.current?.leaveOverview()
+      const map = mapRef.current
+      if (map) map.zoomTo(map.getZoom() + direction, { duration: 230 })
+    },
+    rotate() {
+      viewportRef.current?.leaveOverview()
+      const map = mapRef.current
+      if (map) map.easeTo({ bearing: map.getBearing() + 45, duration: 450 })
+    },
     focus(target) {
       const map = mapRef.current
-      if (!map) return
+      if (!map || !map.getSource('journey-stops')) {
+        pendingFocus.current = target
+        focusRef.current = this.focus
+        return
+      }
+      pendingFocus.current = null
+      viewportRef.current?.leaveOverview()
+      fittedKeyRef.current = null
+      if (target.kind === 'board') {
+        setPopupRef.current(null)
+        setMarker(null)
+        setSelectedRef.current(target)
+        return
+      }
+      setMarker([target.lon, target.lat])
       const flyTo = (lon: number, lat: number, zoom: number) =>
-        map.flyTo({ center: [lon, lat], zoom: Math.max(map.getZoom(), zoom), duration: 700, essential: true })
+        map.flyTo({ center: [lon, lat], zoom: Math.max(map.getZoom(), zoom), pitch: 0, bearing: 0, duration: 550 })
 
       switch (target.kind) {
         case 'vehicle':
-          flyTo(target.lon, target.lat, 13)
+          // The route decides the view. Without one, go to the vehicle itself.
+          vehicleSpot.current = { jid: target.jid, center: [target.lon, target.lat] }
           selectVehicle(target.jid, target.name, target.type, target.destination)
           break
         case 'flight':
           flyTo(target.lon, target.lat, 9)
           selectFlight(target.id)
+          break
+        case 'ship':
+          flyTo(target.lon, target.lat, 10)
+          setPopupRef.current(null)
+          setSelectedRef.current({ kind: 'ship', id: target.id })
           break
         case 'turbine':
           flyTo(target.lon, target.lat, 10)
@@ -224,9 +329,9 @@ export const DenmarkMap = forwardRef<DenmarkMapHandle, Props>(function DenmarkMa
           selectRoad(target.props)
           break
         case 'point':
-          map.flyTo({ center: [target.lon, target.lat], zoom: target.zoom ?? 11, duration: 700, essential: true })
+          map.flyTo({ center: [target.lon, target.lat], zoom: target.zoom ?? 11, pitch: 0, bearing: 0, duration: 550 })
           setPopupRef.current(null)
-          setSelectedRef.current(null)
+          setSelectedRef.current(target.label ? { ...target, label: target.label } : null)
           break
       }
     },
@@ -242,6 +347,13 @@ export const DenmarkMap = forwardRef<DenmarkMapHandle, Props>(function DenmarkMa
   // writes source data / layer state depends on it, so filters, visibility,
   // selection emphasis and feature data all re-apply to the fresh layers.
   const [styleEpoch, setStyleEpoch] = useState(0)
+  const placeFilters = useRef<{ id: string; filter?: maplibregl.FilterSpecification }[]>([])
+  useEffect(() => {
+    // A style swap briefly removes all data sources, just like initial load.
+    if (mapReady?.getSource('journey-stops') && pendingFocus.current) {
+      focusRef.current?.(pendingFocus.current)
+    }
+  }, [mapReady, styleEpoch])
 
   // All app data sources/layers. Called on first load AND after every
   // map.setStyle (a style swap wipes user-added sources/layers). Event
@@ -250,19 +362,23 @@ export const DenmarkMap = forwardRef<DenmarkMapHandle, Props>(function DenmarkMa
   const addDataLayers = (map: maplibregl.Map) => {
     if (map.getSource('weather-stations')) return
 
+    placeFilters.current = map.getStyle().layers.flatMap((layer: maplibregl.LayerSpecification) =>
+      layer.type === 'symbol' && layer['source-layer'] === 'place'
+        ? [{ id: layer.id, filter: layer.filter }] : [])
+
     // ── Weather labels ──────────────────────────────────────────────────────
     map.addSource('weather-stations', { type: 'geojson', data: EMPTY_FC })
     map.addLayer({
       id: 'weather-labels',
+      minzoom: 8.5,
       type: 'symbol',
       source: 'weather-stations',
       layout: {
         'text-field': ['concat', ['to-string', ['round', ['get', 'temperature']]], '°'],
         'text-font': MAP_FONT,
-        'text-size': ['interpolate', ['linear'], ['zoom'], 5, 18, 10, 26],
+        'text-size': 16,
         'text-anchor': 'center',
-        'text-allow-overlap': true,
-        'text-ignore-placement': true,
+        'text-padding': 10,
       },
       paint: {
         'text-color': '#ffffff',
@@ -356,14 +472,7 @@ export const DenmarkMap = forwardRef<DenmarkMapHandle, Props>(function DenmarkMa
         'line-width': 4,
         // Traveled portion (or the whole flight's origin->plane leg) full
         // opacity; the portion ahead dims — set on features via `phase`.
-        // Flight routes flagged `mismatch` (typical route implausible for
-        // the live position) render at half strength; vehicle features
-        // carry no `mismatch` property, which evaluates false here.
-        'line-opacity': [
-          '*',
-          ['case', ['==', ['get', 'phase'], 'ahead'], 0.55, 0.9],
-          ['case', ['==', ['get', 'mismatch'], true], 0.5, 1],
-        ],
+        'line-opacity': ['case', ['==', ['get', 'phase'], 'ahead'], 0.55, 0.9],
       },
       layout: { 'line-cap': 'round', 'line-join': 'round' },
     })
@@ -377,6 +486,12 @@ export const DenmarkMap = forwardRef<DenmarkMapHandle, Props>(function DenmarkMa
         'circle-stroke-width': 2,
         'circle-stroke-color': ['get', 'color'],
       },
+    })
+
+    map.addSource('board-connection', { type: 'geojson', data: EMPTY_FC })
+    map.addLayer({
+      id: 'scheduled-connection', type: 'line', source: 'board-connection',
+      paint: { 'line-width': 2.5, 'line-color': '#347cff', 'line-dasharray': [3, 2] },
     })
 
     // ── Live vehicles — coloured dots ───────────────────────────────────────
@@ -419,8 +534,7 @@ export const DenmarkMap = forwardRef<DenmarkMapHandle, Props>(function DenmarkMa
     })
 
     // ── Live aircraft — ADS-B positions over Denmark ────────────────────────
-    // The '✈' glyph is not present in the fontstack (renders as tofu), so
-    // this ships as a circle layer — mirrors vehicle-circles.
+    map.addImage('aircraft', planeIcon(), { pixelRatio: 2 })
     map.addSource('flights', { type: 'geojson', data: EMPTY_FC })
     // 15s flight poll → 15s tween, matching vehicles: no idle gap between
     // the end of one glide and the arrival of the next snapshot.
@@ -429,14 +543,15 @@ export const DenmarkMap = forwardRef<DenmarkMapHandle, Props>(function DenmarkMa
     }
     map.addLayer({
       id: 'flight-icons',
-      type: 'circle',
+      type: 'symbol',
       source: 'flights',
-      paint: {
-        'circle-radius': FLIGHT_RADIUS,
-        'circle-color': '#f472b6',
-        'circle-opacity': BASE_CIRCLE_OPACITY,
-        'circle-stroke-width': 1.5,
-        'circle-stroke-color': 'rgba(255,255,255,0.35)',
+      layout: {
+        'icon-image': 'aircraft',
+        'icon-size': FLIGHT_SIZE,
+        'icon-rotate': ['get', 'heading'],
+        'icon-rotation-alignment': 'map',
+        'icon-allow-overlap': true,
+        'icon-ignore-placement': true,
       },
     })
   }
@@ -450,23 +565,36 @@ export const DenmarkMap = forwardRef<DenmarkMapHandle, Props>(function DenmarkMa
     let cancelled = false
 
     ;(async () => {
-    const style = await getBaseStyle(mapStyleRef.current)
-    if (cancelled || !containerRef.current || mapRef.current) return
-    appliedStyleRef.current = mapStyleRef.current
+    const initialStyle = mapStyleRef.current
+    const style = await getBaseStyle(initialStyle)
+    if (cancelled || !containerRef.current || !frameRef.current || mapRef.current) return
+    appliedStyleRef.current = initialStyle
 
     const map = new maplibregl.Map({
       container: containerRef.current,
       style,
       center: DENMARK_CENTER,
       zoom: DENMARK_ZOOM,
-      minZoom: 5,
+      minZoom: 0,
+      maxPitch: 65,
+      renderWorldCopies: false,
       maxZoom: 16,
       attributionControl: false,
+      locale: { 'AttributionControl.ToggleAttribution': 'Vis kortkilder', 'Map.Title': 'Danmarkskort' },
     })
 
-    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-right')
-    map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-left')
+    viewportRef.current = observeViewport(map, frameRef.current)
     map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right')
+    // MapLibre folds the credits on the first drag. On a small screen fold
+    // them after five seconds too, as OpenStreetMap's guidelines allow.
+    map.once('load', () => {
+      if (!window.matchMedia('(max-width: 899px), (max-height: 530px)').matches) return
+      setTimeout(() => {
+        const credits = map.getContainer().querySelector('.maplibregl-ctrl-attrib')
+        credits?.classList.remove('maplibregl-compact-show')
+        credits?.removeAttribute('open')
+      }, 5000)
+    })
 
     // Registered before 'load' — style/tile errors can fire pre-load. Having
     // ANY 'error' listener suppresses MapLibre's default console.error, so
@@ -490,15 +618,9 @@ export const DenmarkMap = forwardRef<DenmarkMapHandle, Props>(function DenmarkMa
       addDataLayers(map)
 
       // ── Click handlers — show React panel instead of MapLibre popup ─────────
+      const actions = new Map<string, { maxZoom: number; handle: (feature: maplibregl.MapGeoJSONFeature) => void }>()
       const onLayerClick = (layerId: string, maxZoom: number, handle: (f: maplibregl.MapGeoJSONFeature) => void) => {
-        map.on('click', layerId, (e) => {
-          const f = map.queryRenderedFeatures(e.point, { layers: [layerId] })[0]
-          if (!f || f.geometry.type !== 'Point') return
-          const [lon, lat] = f.geometry.coordinates as [number, number]
-          const targetZoom = Math.min(maxZoom, map.getZoom() + 2)
-          map.flyTo({ center: [lon, lat], zoom: Math.max(map.getZoom(), targetZoom), duration: 450, essential: true })
-          handle(f)
-        })
+        actions.set(layerId, { maxZoom, handle })
         map.on('mouseenter', layerId, () => { map.getCanvas().style.cursor = 'pointer' })
         map.on('mouseleave', layerId, () => { map.getCanvas().style.cursor = '' })
       }
@@ -518,19 +640,7 @@ export const DenmarkMap = forwardRef<DenmarkMapHandle, Props>(function DenmarkMa
         selectVehicle(p.jid, p.name, p.type, p.destination ?? '')
       })
 
-      onLayerClick('road-circles', 9, (f) => {
-        const p = f.properties as { category: string; title: string; header: string; kommune: string; direction: string; beginPeriod: string; endPeriod: string; description: string }
-        selectRoad({
-          category: p.category ?? '',
-          title: p.title ?? '',
-          header: p.header ?? '',
-          kommune: p.kommune ?? '',
-          direction: p.direction ?? '',
-          beginPeriod: p.beginPeriod ?? '',
-          endPeriod: p.endPeriod ?? '',
-          description: p.description ?? '',
-        })
-      })
+      onLayerClick('road-circles', 9, f => selectRoad(f.properties as RoadKey))
 
       onLayerClick('flight-icons', 10, (f) => {
         const p = f.properties as { id: string }
@@ -541,21 +651,40 @@ export const DenmarkMap = forwardRef<DenmarkMapHandle, Props>(function DenmarkMa
         selectFlight(p.id ?? '')
       })
 
-      // Click-away deselect: a plain (non-layer) click handler fires on every
-      // click alongside the per-layer ones above; when the click hit no
-      // interactive feature, clear the selection and any open card. Order vs
-      // the layer handlers is irrelevant — this is a no-op on feature hits.
-      // Layer ids are filtered to the ones currently present: during a style
-      // switch there is a brief window with no data layers, and
-      // queryRenderedFeatures throws on unknown ids.
-      map.on('click', (e) => {
-        const layers = ['turbine-circles', 'solar-circles', 'vehicle-circles', 'road-circles', 'flight-icons']
-          .filter((id) => map.getLayer(id) !== undefined)
-        const hits = layers.length === 0 ? [] : map.queryRenderedFeatures(e.point, { layers })
-        if (hits.length === 0) {
+      onLayerClick(shipLayer, 10, f => {
+        setPopupRef.current(null)
+        setSelectedRef.current({ kind: 'ship', id: Number(f.properties.id) })
+      })
+
+      // One hit test for all layers, so an overlapping road and train cannot
+      // both open. Prefer direct hits and allow a finger-sized miss on touch.
+      map.on('click', event => {
+        dismissRef.current()
+        const layers = [...actions.keys()].filter(id => map.getLayer(id))
+        const { x, y } = event.point
+        const hits = layers.length ? map.queryRenderedFeatures(event.point, { layers }) : []
+        const touch = window.matchMedia('(pointer: coarse)').matches
+        if (!hits.length && touch && layers.length) {
+          const nearby = map.queryRenderedFeatures([[x - 13, y - 13], [x + 13, y + 13]], { layers })
+          const distance = (f: maplibregl.MapGeoJSONFeature) =>
+            f.geometry.type === 'Point' ? event.point.dist(map.project(f.geometry.coordinates as [number, number])) : Infinity
+          hits.push(...nearby.sort((a, b) => distance(a) - distance(b)))
+        }
+        const feature = hits[0]
+        const action = feature && actions.get(feature.layer.id)
+        if (!action || feature.geometry.type !== 'Point') {
           setPopupRef.current(null)
           setSelectedRef.current(null)
+          return
         }
+        viewportRef.current?.leaveOverview()
+        const zoom = Math.max(map.getZoom(), Math.min(action.maxZoom, map.getZoom() + 2))
+        const location = feature.geometry.coordinates as [number, number]
+        setMarker(location)
+        // A vehicle's route decides the view as soon as it has loaded.
+        if (feature.layer.id === 'vehicle-circles') vehicleSpot.current = { jid: String(feature.properties.jid), center: location }
+        else map.flyTo({ center: location, zoom, duration: 450 })
+        action.handle(feature)
       })
 
       const updateBbox = () => {
@@ -568,23 +697,22 @@ export const DenmarkMap = forwardRef<DenmarkMapHandle, Props>(function DenmarkMa
         }
       }
       map.on('moveend', updateBbox)
-      map.on('zoomend', updateBbox)
 
-      setMapReady(true)
+      setMapReady(map)
     })
 
     mapRef.current = map
-    // Dev-only escape hatch: driving the map from browser-automation
-    // tooling (screenshots, QA scripts) needs a handle — MapLibre exposes
-    // no global. Compiled out of production builds.
-    if (process.env.NODE_ENV === 'development') {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      ;(window as any).__danmarkMap = map
-    }
-    })()
+    })().catch(error => {
+      if (!cancelled) {
+        console.warn('[map] unable to initialise', error)
+        setUnavailable(true)
+      }
+    })
 
     return () => {
       cancelled = true
+      viewportRef.current?.dispose()
+      viewportRef.current = null
       vehicleAnimRef.current?.dispose()
       vehicleAnimRef.current = null
       flightAnimRef.current?.dispose()
@@ -620,6 +748,43 @@ export const DenmarkMap = forwardRef<DenmarkMapHandle, Props>(function DenmarkMa
     return () => { cancelled = true }
   }, [mapReady, mapStyle])
 
+  useEffect(() => {
+    const stop = selected?.kind === 'vehicle' ? selected.stop : null
+    if (!mapReady || !marker || !popupInfo || (popupInfo.kind === 'vehicle' && !stop)) return
+    const ring = document.createElement('span')
+    ring.className = 'selected-marker'
+    ring.setAttribute('aria-hidden', 'true')
+    const [lon, lat] = stop ? [stop.lon, stop.lat] : roadFeature?.geometry.coordinates ?? marker
+    const highlight = new maplibregl.Marker({ element: ring }).setLngLat([lon, lat]).addTo(mapReady)
+    return () => { highlight.remove() }
+  }, [marker, mapReady, popupInfo, roadFeature, selected])
+
+  useEffect(() => {
+    if (!mapReady || selected?.kind !== 'point') return
+    const label = document.createElement('span')
+    label.className = 'airport-marker'
+    label.textContent = selected.label
+    const pin = new maplibregl.Marker({ element: label, anchor: 'bottom' })
+      .setLngLat([selected.lon, selected.lat]).addTo(mapReady)
+    return () => { pin.remove() }
+  }, [mapReady, selected])
+
+  // Use one marker for the callsign and the exact latest observation. The
+  // ordinary aircraft layer interpolates previous snapshots between polls.
+  useEffect(() => {
+    if (!mapReady || !highlighted || !flightLabel) return
+    const el = document.createElement('span')
+    el.className = 'tracked-flight'
+    const icon = planeCanvas()
+    icon.style.transform = 'rotate(' + highlighted.heading + 'deg)'
+    const label = document.createElement('b')
+    label.textContent = flightLabel
+    el.append(icon, label)
+    const pin = new maplibregl.Marker({ element: el })
+      .setLngLat([highlighted.lon, highlighted.lat]).addTo(mapReady)
+    return () => { pin.remove() }
+  }, [mapReady, highlighted, flightLabel])
+
   // ── Update weather stations ────────────────────────────────────────────────
   useEffect(() => {
     const map = mapRef.current
@@ -644,7 +809,7 @@ export const DenmarkMap = forwardRef<DenmarkMapHandle, Props>(function DenmarkMa
   useEffect(() => {
     const map = mapRef.current
     if (!map || !mapReady) return
-    const vehicles = vehicleData?.data?.vehicles ?? []
+    const vehicles = activeLayers.has('transport') ? vehicleData?.data?.vehicles ?? [] : []
     vehicleAnimRef.current?.update(
       vehicles.map((v) => ({
         id: v.jid,
@@ -653,14 +818,17 @@ export const DenmarkMap = forwardRef<DenmarkMapHandle, Props>(function DenmarkMa
         properties: { id: v.id, jid: v.jid, name: v.name, type: v.type, destination: v.destination },
       }))
     )
-  }, [mapReady, styleEpoch, vehicleData])
+  }, [mapReady, styleEpoch, vehicleData, activeLayers])
 
   // ── Fitted-key reset on deselect ───────────────────────────────────────────
   // The camera deliberately stays where it is when a selection closes (no
   // jump-back); only the "already fitted" guard resets, so reselecting the
   // same vehicle/flight after a close re-fits its route.
   useEffect(() => {
-    if (selected === null) fittedKeyRef.current = null
+    if (selected === null) {
+      fittedKeyRef.current = null
+      viewportRef.current?.release()
+    }
   }, [selected])
 
   // ── Selection emphasis — dim everything else while something is selected ──
@@ -688,13 +856,7 @@ export const DenmarkMap = forwardRef<DenmarkMapHandle, Props>(function DenmarkMa
         bumpedRadiusExpr(['==', ['get', 'jid'], vehicleJid], 2)
       )
 
-      const flightId = selected.kind === 'flight' ? selected.id : ''
-      map.setPaintProperty('flight-icons', 'circle-opacity', [
-        'case', ['==', ['get', 'id'], flightId], 1, DIMMED_OPACITY,
-      ])
-      map.setPaintProperty('flight-icons', 'circle-radius', [
-        'case', ['==', ['get', 'id'], flightId], FLIGHT_RADIUS + 2, FLIGHT_RADIUS,
-      ])
+      map.setPaintProperty('flight-icons', 'icon-opacity', selected.kind === 'board' ? 0.18 : DIMMED_OPACITY)
     } else {
       map.setPaintProperty('turbine-circles', 'circle-opacity', BASE_CIRCLE_OPACITY)
       map.setPaintProperty('solar-circles', 'circle-opacity', BASE_CIRCLE_OPACITY)
@@ -702,19 +864,16 @@ export const DenmarkMap = forwardRef<DenmarkMapHandle, Props>(function DenmarkMa
       map.setPaintProperty('weather-labels', 'text-opacity', 1)
       map.setPaintProperty('vehicle-circles', 'circle-opacity', BASE_CIRCLE_OPACITY)
       map.setPaintProperty('vehicle-circles', 'circle-radius', CIRCLE_RADIUS_EXPR)
-      map.setPaintProperty('flight-icons', 'circle-opacity', BASE_CIRCLE_OPACITY)
-      map.setPaintProperty('flight-icons', 'circle-radius', FLIGHT_RADIUS)
+      map.setPaintProperty('flight-icons', 'icon-opacity', 1)
     }
   }, [mapReady, styleEpoch, selected])
 
   // ── Update selected route (vehicle journey OR flight origin→plane→dest) ────
   // Both branches share the `journey-route` / `journey-stops` sources (they
   // are generic line+points sources) — a single effect owns both so they
-  // can never clobber each other. Each also fits the full route into view
-  // ONCE per selection (guarded by `fittedKeyRef`, keyed by kind+id) and
-  // splits the line into a traveled (`phase:'reached'`, full opacity) and
-  // ahead (`phase:'ahead'`, dimmed) portion.
-  const FLIGHT_ROUTE_COLOR = '#f472b6'
+  // can never clobber each other. Journeys fit once per selection. Flights
+  // start at the observed position and can zoom out to the typical route.
+  const FLIGHT_ROUTE_COLOR = '#4d8aff'
 
   useEffect(() => {
     const map = mapRef.current
@@ -733,14 +892,11 @@ export const DenmarkMap = forwardRef<DenmarkMapHandle, Props>(function DenmarkMa
         (b, c) => b.extend(c),
         new maplibregl.LngLatBounds()
       )
-      const isMobile = window.innerWidth < 1024
-      map.fitBounds(bounds, {
-        padding: isMobile
-          ? { top: 96, bottom: 200, left: 32, right: 32 }
-          : { top: 96, bottom: 96, left: 336, right: 48 },
-        maxZoom: 11,
-        duration: 700,
-      })
+      // The card has just grown from "loading" to a list of stops.
+      const root = containerRef.current?.parentElement
+      const detail = root?.querySelector<HTMLElement>('.map-detail')
+      if (root && detail) root.style.setProperty('--detail-height', detail.offsetHeight + 'px')
+      viewportRef.current?.show(bounds, 14)
     }
 
     if (selected?.kind === 'vehicle') {
@@ -748,7 +904,15 @@ export const DenmarkMap = forwardRef<DenmarkMapHandle, Props>(function DenmarkMa
       const selectedType = popupInfo?.kind === 'vehicle' ? popupInfo.type : 'other'
       const color = TYPE_COLOR[selectedType] ?? '#94a3b8'
 
-      if (!journey) { clearRoute(); return }
+      if (!journey) {
+        clearRoute()
+        const spot = vehicleSpot.current
+        if (!journeyLoading && spot?.jid === selected.jid) {
+          vehicleSpot.current = null
+          map.flyTo({ center: spot.center, zoom: Math.max(map.getZoom(), 12), duration: 550 })
+        }
+        return
+      }
 
       const selKey = `vehicle:${selected.jid}`
 
@@ -809,14 +973,18 @@ export const DenmarkMap = forwardRef<DenmarkMapHandle, Props>(function DenmarkMa
       })
 
       if (fittedKeyRef.current !== selKey) {
-        fitToRoute(journey.line)
+        // Stops too, and the vehicle, in case the line is missing or cut short.
+        fitToRoute([...journey.line, ...journey.stops.map((s): [number, number] => [s.lon, s.lat]),
+          ...(vehicle ? [[vehicle.lon, vehicle.lat] as [number, number]] : [])])
+        vehicleSpot.current = null
         fittedKeyRef.current = selKey
       }
       return
     }
 
     if (selected?.kind === 'flight') {
-      const aircraft = flightsData?.data?.aircraft.find((a) => a.id === selected.id)
+      const aircraft = selectedFlight
+      if (!aircraft && !flightsData && !flights.error) return
       if (!aircraft) {
         // Landed / left coverage / stale position dropped — clear.
         // Deferred via queueMicrotask (same convention as LiveClock below)
@@ -826,17 +994,12 @@ export const DenmarkMap = forwardRef<DenmarkMapHandle, Props>(function DenmarkMa
         return
       }
 
-      if (!aircraft.route) {
-        // Callsign unresolved (or lookup budget still pending) — the plane
-        // stays selected, there is just no route to draw. fittedKeyRef is
-        // intentionally NOT set here: if a later poll resolves the route,
-        // it draws AND fits once at that point.
+      if (!aircraft.route || aircraft.routeMismatch) {
+        // A contradictory community route must not be drawn as this flight's path.
         clearRoute()
         return
       }
       const { origin, destination } = aircraft.route
-
-      const selKey = `flight:${selected.id}`
 
       ;(map.getSource('journey-route') as maplibregl.GeoJSONSource | undefined)?.setData({
         type: 'FeatureCollection',
@@ -850,7 +1013,7 @@ export const DenmarkMap = forwardRef<DenmarkMapHandle, Props>(function DenmarkMa
                 [aircraft.lon, aircraft.lat],
               ],
             },
-            properties: { color: FLIGHT_ROUTE_COLOR, phase: 'reached', mismatch: aircraft.routeMismatch === true },
+            properties: { color: FLIGHT_ROUTE_COLOR, phase: 'reached' },
           },
           {
             type: 'Feature',
@@ -861,7 +1024,7 @@ export const DenmarkMap = forwardRef<DenmarkMapHandle, Props>(function DenmarkMa
                 [destination.lon, destination.lat],
               ],
             },
-            properties: { color: FLIGHT_ROUTE_COLOR, phase: 'ahead', mismatch: aircraft.routeMismatch === true },
+            properties: { color: FLIGHT_ROUTE_COLOR, phase: 'ahead' },
           },
         ],
       })
@@ -881,19 +1044,13 @@ export const DenmarkMap = forwardRef<DenmarkMapHandle, Props>(function DenmarkMa
         ],
       })
 
-      if (fittedKeyRef.current !== selKey) {
-        fitToRoute([
-          [origin.lon, origin.lat],
-          [aircraft.lon, aircraft.lat],
-          [destination.lon, destination.lat],
-        ])
-        fittedKeyRef.current = selKey
-      }
+      // Keep the focus on the observed aircraft. The panel provides a
+      // separate action to zoom out to the typical route.
       return
     }
 
     clearRoute()
-  }, [mapReady, styleEpoch, selected, journeyData, flightsData, popupInfo, vehicleData])
+  }, [mapReady, styleEpoch, selected, journeyData, journeyLoading, flightsData, flights.error, selectedFlight, popupInfo, vehicleData])
 
   // ── Update road traffic ───────────────────────────────────────────────────
   useEffect(() => {
@@ -910,7 +1067,7 @@ export const DenmarkMap = forwardRef<DenmarkMapHandle, Props>(function DenmarkMa
   useEffect(() => {
     const map = mapRef.current
     if (!map || !mapReady) return
-    const aircraft = flightsData?.data?.aircraft ?? []
+    const aircraft = activeLayers.has('flights') ? flightsData?.aircraft ?? [] : []
     flightAnimRef.current?.update(
       aircraft.map((a) => ({
         id: a.id,
@@ -919,7 +1076,35 @@ export const DenmarkMap = forwardRef<DenmarkMapHandle, Props>(function DenmarkMa
         properties: { id: a.id, callsign: a.callsign, alt: a.alt, speed: a.speed, heading: a.heading },
       }))
     )
-  }, [mapReady, styleEpoch, flightsData])
+  }, [mapReady, styleEpoch, flightsData, activeLayers])
+
+  // Do not print an underlying city name through its custom weather badge.
+  // Restore the upstream filters when data or the weather layer is absent.
+  const showCities = activeLayers.has('weather') && !selected && !popupInfo
+  const labelledCities = showCities
+    ? cities.filter(c => c.temperature != null).map(c => c.city.name).join('|') : ''
+  useEffect(() => {
+    if (!mapReady) return
+    const excluded = [...labelledCities.split('|'), 'Danmark', 'Denmark', 'Nykøbing Falster']
+    // Across Øresund and the southern border, city names sit directly
+    // under the Copenhagen and Sønderborg labels at national zoom.
+    let previous: boolean | undefined
+    const sync = () => {
+      const national = mapReady.getZoom() < 7.7
+      if (national === previous) return
+      previous = national
+      const names = national ? [...excluded, 'Malmö', 'Flensburg', 'Flensborg'] : excluded
+      for (const { id, filter } of placeFilters.current) {
+        if (!mapReady.getLayer(id)) continue
+        mapReady.setFilter(id, labelledCities
+          ? ['all', filter ?? true, ['!', ['in', ['get', 'name'], ['literal', names]]]]
+          : filter ?? null)
+      }
+    }
+    sync()
+    mapReady.on('zoomend', sync)
+    return () => { mapReady.off('zoomend', sync) }
+  }, [labelledCities, mapReady, styleEpoch])
 
   // ── Sync data layer visibility ─────────────────────────────────────────────
   useEffect(() => {
@@ -960,6 +1145,7 @@ export const DenmarkMap = forwardRef<DenmarkMapHandle, Props>(function DenmarkMa
     const map = mapRef.current
     if (!map || !mapReady) return
     if (!map.getLayer('vehicle-circles')) return
+    map.setFilter('flight-icons', trackedId ? ['!=', ['get', 'id'], trackedId] : null)
     map.setFilter(
       'vehicle-circles',
       vehicleTypes.size === VEHICLE_TYPES.length
@@ -972,7 +1158,7 @@ export const DenmarkMap = forwardRef<DenmarkMapHandle, Props>(function DenmarkMa
         ? null
         : (['in', ['get', 'category'], ['literal', [...roadCategories]]] as unknown as maplibregl.FilterSpecification)
     )
-  }, [mapReady, styleEpoch, vehicleTypes, roadCategories])
+  }, [mapReady, styleEpoch, vehicleTypes, roadCategories, trackedId])
 
   // ── Toggling a layer off also clears its active selection/card ─────────────
   // Hiding the dots but leaving the panel + route + dim active reads as a bug;
@@ -984,34 +1170,98 @@ export const DenmarkMap = forwardRef<DenmarkMapHandle, Props>(function DenmarkMa
       setSelected(null)
       setPopupInfo(null)
     }
-    if (selected?.kind === 'flight' && !activeLayers.has('flights')) setSelected(null)
+    if ((selected?.kind === 'flight' || selected?.kind === 'board' || selected?.kind === 'point') && !activeLayers.has('flights')) setSelected(null)
+    // Live and recorded ships are different vessels, numbered above and below zero.
+    if (selected?.kind === 'ship' && (!activeLayers.has('ships') || (selected.id < 0 ? sea.live : !!sea.moment))) setSelected(null)
     if (popupInfo?.kind === 'vehicle' && (!activeLayers.has('transport') || !vehicleTypes.has(popupInfo.type))) {
       setSelected((s) => (s?.kind === 'vehicle' ? null : s))
       setPopupInfo(null)
     }
     if (popupInfo?.kind === 'turbine' && !activeLayers.has('energy')) setPopupInfo(null)
     if (popupInfo?.kind === 'solar' && !activeLayers.has('energy')) setPopupInfo(null)
-    if (popupInfo?.kind === 'road' && (!activeLayers.has('roadtraffic') || !roadCategories.has(popupInfo.category))) setPopupInfo(null)
-  }, [activeLayers, selected, popupInfo, vehicleTypes, roadCategories])
+    if (popupInfo?.kind === 'road' && (!incident || !activeLayers.has('roadtraffic') || !roadCategories.has(popupInfo.category))) setPopupInfo(null)
+  }, [activeLayers, selected, popupInfo, vehicleTypes, roadCategories, incident, sea.live, sea.moment])
 
-  const showTransport = activeLayers.has('transport')
-  const showEnergy    = activeLayers.has('energy')
 
   const ROAD_LABEL: Record<string, string> = Object.fromEntries(ROAD_CATEGORIES.map(({ category, label }) => [category, label]))
-  const showRoadTraffic = activeLayers.has('roadtraffic')
 
+  const notices: string[] = []
+  const hasAlert = Boolean(
+    (activeLayers.has('roadtraffic') && (road.error || roadTrafficData?.data?.partial)) ||
+    (activeLayers.has('flights') && flights.error) || sea.moment || sea.error ||
+    (activeLayers.has('transport') && (transport.error || vehicleData?.data?.partial))
+  )
+  if (activeLayers.has('transport')) {
+    if (transport.error) notices.push('Tog og busser utilgængelige')
+    else if (!vehicleData) notices.push('Henter tog og busser…')
+    else if (vehicleData.data?.partial) notices.push('Tog og busser · Ufuldstændige data')
+    else notices.push(vehicleData.data?.capped ? 'Udvalg af beregnede tog- og buspositioner' : 'Beregnede tog- og buspositioner')
+  }
+  if (activeLayers.has('flights') && (flights.error || !flightsData)) {
+    notices.push(flights.error ? 'Flydata utilgængelige' : 'Henter fly…')
+  }
+  if (activeLayers.has('roadtraffic')) {
+    if (road.error) notices.push('Vejdata utilgængelige')
+    else if (roadTrafficData?.data?.partial) notices.push('Ufuldstændige vejdata')
+  }
+  // A recording must never pass for live traffic, whatever else is open.
+  if (sea.moment) notices.push('Skibe er en optagelse fra ' + dateLabel(sea.moment))
+  else if (sea.error) notices.push('Skibsdata utilgængelige')
   const closePopup = () => { setPopupInfo(null); setSelected(null) }
-  const selectedFlight = selected?.kind === 'flight'
-    ? flightsData?.data?.aircraft.find((a) => a.id === selected.id)
-    : undefined
+
+  // The card can change height when a timetable or a journey finishes
+  // loading. Keep attribution and the map camera above its actual top edge.
+  useLayoutEffect(() => {
+    const root = containerRef.current?.parentElement
+    const detail = root?.querySelector<HTMLElement>('.map-detail')
+    if (!root || !detail) return
+    const measure = () => root.style.setProperty('--detail-height', detail.offsetHeight + 'px')
+    measure()
+    if (selected?.kind === 'board') viewportRef.current?.sync()
+    // A height change also resizes the sibling map frame. Keep that write
+    // out of the current ResizeObserver delivery on WebKit.
+    let pending = 0
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(pending)
+      pending = requestAnimationFrame(measure)
+    })
+    observer.observe(detail)
+    return () => {
+      cancelAnimationFrame(pending)
+      observer.disconnect()
+      root.style.removeProperty('--detail-height')
+    }
+  }, [selected, popupInfo, mapReady, selectedFlight?.id])
 
   return (
     <div className="relative size-full overflow-hidden">
-      <div ref={containerRef} className="size-full" />
+      <div ref={containerRef} className="size-full map-surface" />
+      <div ref={frameRef} className="map-frame" aria-hidden />
+      {mapReady && statistics && viewportRef.current && (
+        <MunicipalityLayer map={mapReady} epoch={styleEpoch} viewport={viewportRef.current} {...statistics} />
+      )}
+      {mapReady && activeLayers.has('ships') && (
+        <ShipLayer map={mapReady} epoch={styleEpoch} selected={selected?.kind === 'ship' ? selected.id : null} onClose={closePopup} />
+      )}
+      {mapReady && showCities && (
+        <CityMarkers map={mapReady} cities={cities} selected={selectedCity}
+          onSelect={name => { closePopup(); onCitySelect(name) }} />
+      )}
+      {!mapReady && (
+        <div className="map-fallback" role="status">
+          {unavailable ? <>Kortet kunne ikke vises. <button onClick={() => location.reload()}>Prøv igen</button></> : 'Henter kort…'}
+        </div>
+      )}
 
-      {/* Info panel — top-left */}
+      {!!notices.length && <div role="status" className="map-notice glass" data-alert={hasAlert}>{notices.join(' · ')}</div>}
+
+      {mapReady && requested && (
+        <BoardRoute key={boardKey(requested)} map={mapReady} epoch={styleEpoch} request={requested}
+          selection={boardSelection ?? requested} aircraft={tracked} aircraftTime={flights.live?.updatedAt}
+          outdated={!!updates.error || (!updates.isLoading && !boardSelection)} onClose={closePopup} />
+      )}
       {popupInfo?.kind === 'vehicle' && (
-        <div className="absolute top-3 left-3 z-20">
+        <div className="map-detail journey-detail">
           <JourneyPanel
             key={popupInfo.jid}
             jid={popupInfo.jid}
@@ -1020,27 +1270,47 @@ export const DenmarkMap = forwardRef<DenmarkMapHandle, Props>(function DenmarkMa
             destination={popupInfo.destination}
             journey={journeyData?.data?.journey}
             isLoading={journeyLoading}
+            selectedStop={selected?.kind === 'vehicle' ? selected.stop : undefined}
+            onFocusStop={stop => {
+              viewportRef.current?.leaveOverview()
+              setSelected({ kind: 'vehicle', jid: popupInfo.jid, stop })
+              mapReady?.easeTo({ center: [stop.lon, stop.lat], zoom: 14, duration: 450 })
+            }}
+            onShowRoute={() => {
+              fittedKeyRef.current = null
+              setSelected({ kind: 'vehicle', jid: popupInfo.jid })
+            }}
             onClose={closePopup}
           />
         </div>
       )}
 
       {selectedFlight && (
-        <div className="absolute top-3 left-3 z-20">
-          <FlightPanel
-            key={selectedFlight.id}
-            callsign={selectedFlight.callsign}
-            route={selectedFlight.route}
-            routeMismatch={selectedFlight.routeMismatch === true}
-            alt={selectedFlight.alt}
-            speed={selectedFlight.speed}
-            onClose={closePopup}
-          />
-        </div>
+        <FlightPanel
+          key={selectedFlight.id}
+          callsign={selectedFlight.callsign}
+          route={selectedFlight.route}
+          routeMismatch={selectedFlight.routeMismatch === true}
+          updatedAt={selectedFlight.positionAt ?? flightsData?.updatedAt}
+          alt={selectedFlight.alt}
+          speed={selectedFlight.speed}
+          onLocate={() => {
+            viewportRef.current?.leaveOverview()
+            mapReady?.easeTo({ center: [selectedFlight.lon, selectedFlight.lat], zoom: 9, duration: 450 })
+          }}
+          onRoute={() => {
+            const route = selectedFlight.route
+            if (!mapReady || !route || selectedFlight.routeMismatch) return
+            const bounds = new maplibregl.LngLatBounds()
+            for (const p of [route.origin, selectedFlight, route.destination]) bounds.extend([p.lon, p.lat])
+            viewportRef.current?.show(bounds, 10)
+          }}
+          onClose={closePopup}
+        />
       )}
 
       {popupInfo && popupInfo.kind !== 'vehicle' && (
-        <div className="absolute top-3 left-3 z-20">
+        <div className="map-detail">
           <Card className="w-72 max-w-[calc(100vw-1.5rem)] shadow-lg gap-0 py-0">
             <CardHeader className="px-3 py-2.5 border-b border-border/60 bg-muted/30 rounded-t-xl">
               <div className="flex items-center justify-between gap-2">
@@ -1062,7 +1332,7 @@ export const DenmarkMap = forwardRef<DenmarkMapHandle, Props>(function DenmarkMa
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
                   <CollapseChevron open={cardOpen} onToggle={() => setCardOpen((o) => !o)} />
-                  <button onClick={() => setPopupInfo(null)} className="text-muted-foreground hover:text-foreground transition-colors">
+                  <button aria-label="Luk detaljer" onClick={closePopup} className="text-muted-foreground hover:text-foreground transition-colors">
                     <X size={13} />
                   </button>
                 </div>
@@ -1083,19 +1353,19 @@ export const DenmarkMap = forwardRef<DenmarkMapHandle, Props>(function DenmarkMa
                   <p className="text-sm font-semibold text-foreground">{popupInfo.name}</p>
                   <p className="text-muted-foreground">{popupInfo.capacity_mw} MW{popupInfo.year ? ` · ${popupInfo.year}` : ''}</p>
                 </>
-              ) : (
+              ) : incident && (
                 <>
-                  <p className="text-sm font-semibold text-foreground">{popupInfo.title || popupInfo.header}</p>
-                  {popupInfo.kommune && <p className="text-muted-foreground">{popupInfo.kommune}</p>}
-                  {popupInfo.direction && <p className="text-muted-foreground">→ {popupInfo.direction}</p>}
-                  {(popupInfo.beginPeriod || popupInfo.endPeriod) && (
+                  <p className="text-sm font-semibold text-foreground">{roadLocation(incident)}</p>
+                  {incident.title && <p className="text-muted-foreground">{incident.title}</p>}
+                  {incident.direction && <p className="text-muted-foreground">→ {incident.direction}</p>}
+                  {(incident.beginPeriod || incident.endPeriod) && (
                     <div className="pt-1.5 border-t border-border/40 flex flex-col gap-1">
-                      {popupInfo.beginPeriod && <p className="text-muted-foreground">Fra: {popupInfo.beginPeriod}</p>}
-                      {popupInfo.endPeriod && <p className="text-muted-foreground">Til: {popupInfo.endPeriod}</p>}
+                      {incident.beginPeriod && <p className="text-muted-foreground">Fra: {incident.beginPeriod}</p>}
+                      {incident.endPeriod && <p className="text-muted-foreground">Til: {incident.endPeriod}</p>}
                     </div>
                   )}
-                  {popupInfo.description && (
-                    <p className="pt-1.5 border-t border-border/40 text-muted-foreground leading-relaxed">{stripHtml(popupInfo.description)}</p>
+                  {incident.description && (
+                    <p className="pt-1.5 border-t border-border/40 text-muted-foreground leading-relaxed">{stripHtml(incident.description).replace(roadLocation(incident), '').trim()}</p>
                   )}
                 </>
               )}
@@ -1105,17 +1375,6 @@ export const DenmarkMap = forwardRef<DenmarkMapHandle, Props>(function DenmarkMa
         </div>
       )}
 
-      <MapLegend
-        showTransport={showTransport}
-        showRoads={showRoadTraffic}
-        showEnergy={showEnergy}
-        vehicleTypes={vehicleTypes}
-        roadCategories={roadCategories}
-        onVehicleTypeToggle={onVehicleTypeToggle}
-        onVehicleTypesReset={onVehicleTypesReset}
-        onRoadCategoryToggle={onRoadCategoryToggle}
-        onRoadCategoriesReset={onRoadCategoriesReset}
-      />
     </div>
   )
 })

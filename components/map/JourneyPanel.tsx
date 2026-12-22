@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { Bus, Train, X } from 'lucide-react'
+import { Bus, ChevronRight, Route, Train, X } from 'lucide-react'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Separator } from '@/components/ui/separator'
@@ -17,6 +17,7 @@ const VEHICLE_LABEL: Record<VehicleType, string> = {
   stog: 'S-tog',
   metro: 'Metro',
   bus: 'Bus',
+  ferry: 'Færge',
   other: 'Transport',
 }
 
@@ -28,6 +29,9 @@ interface Props {
   journey?: Journey
   isLoading: boolean
   onClose: () => void
+  selectedStop?: JourneyStop
+  onFocusStop: (stop: JourneyStop) => void
+  onShowRoute: () => void
 }
 
 // ── Progress derivation ───────────────────────────────────────────────────
@@ -83,8 +87,9 @@ function classifyStops(stops: JourneyStop[], nowMin: number): { statuses: StopSt
   return { statuses, nextIndex }
 }
 
-export function JourneyPanel({ jid, name, type, destination, journey, isLoading, onClose }: Props) {
-  const [open, setOpen] = useState(true)
+export function JourneyPanel({ jid, name, type, destination, journey, isLoading, onClose, selectedStop, onFocusStop, onShowRoute }: Props) {
+  // On a phone the list of stops would cover the route it belongs to.
+  const [open, setOpen] = useState(() => !window.matchMedia('(max-width: 899px) and (orientation: portrait)').matches)
   const color = TYPE_COLOR[type] ?? TYPE_COLOR.other
   const stops = journey?.stops ?? []
   // Header terminus follows the actual JourneyDetails stop list — the
@@ -103,11 +108,17 @@ export function JourneyPanel({ jid, name, type, destination, journey, isLoading,
   const nextStopRef = useRef<HTMLLIElement>(null)
   const scrolledForRef = useRef<string | null>(null)
   useEffect(() => {
-    if (isLoading || stops.length === 0) return
+    if (!open || isLoading || stops.length === 0) return
     if (scrolledForRef.current === jid) return
+    const row = nextStopRef.current
+    const viewport = row?.closest<HTMLElement>('[data-slot="scroll-area-viewport"]')
+    if (!row || !viewport) return
     scrolledForRef.current = jid
-    nextStopRef.current?.scrollIntoView({ block: 'center' })
-  }, [jid, isLoading, stops.length])
+    // scrollIntoView would also scroll the outer card and hide its controls.
+    const target = row.getBoundingClientRect()
+    const frame = viewport.getBoundingClientRect()
+    viewport.scrollTop += target.top - frame.top + (target.height - frame.height) / 2
+  }, [jid, isLoading, stops.length, open])
 
   return (
     <Card className="w-72 max-w-[calc(100vw-1.5rem)] shadow-lg gap-0 py-0">
@@ -123,7 +134,7 @@ export function JourneyPanel({ jid, name, type, destination, journey, isLoading,
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
             <CollapseChevron open={open} onToggle={() => setOpen((o) => !o)} />
-            <button onClick={onClose} className="text-muted-foreground hover:text-foreground transition-colors">
+            <button aria-label="Luk rute" onClick={onClose} className="text-muted-foreground hover:text-foreground transition-colors">
               <X size={13} />
             </button>
           </div>
@@ -138,6 +149,14 @@ export function JourneyPanel({ jid, name, type, destination, journey, isLoading,
         </div>
       </CardHeader>
 
+      {!open && stops.length > 0 && (
+        <button type="button" className="journey-next" onClick={() => setOpen(true)} aria-label="Vis alle stop">
+          <span>{nextIndex === -1 ? 'Sidste stop' : 'Næste stop'}</span><b>{stops[scrollIndex].name}</b>
+          <time>{stops[scrollIndex].dep ?? stops[scrollIndex].arr}{!!stops[scrollIndex].delayMin && stops[scrollIndex].delayMin! > 0 &&
+            <span className="text-red-400"> +{stops[scrollIndex].delayMin}</span>}</time>
+        </button>
+      )}
+
       {open && <Separator />}
 
       {open && (
@@ -151,6 +170,11 @@ export function JourneyPanel({ jid, name, type, destination, journey, isLoading,
         ) : !journey || journey.stops.length === 0 ? (
           <p className="text-xs text-muted-foreground">Rute utilgængelig</p>
         ) : (
+          <>
+          <div className="journey-actions">
+            <span className="source">Beregnet position</span>
+            <button type="button" className="text-action" onClick={onShowRoute}><Route size={15}/>Hele ruten</button>
+          </div>
           <ScrollArea className="h-56 max-h-[40dvh]">
             <div className="relative pr-2">
               {/* Gutter is w-4 (16px); the line sits at its horizontal
@@ -161,12 +185,14 @@ export function JourneyPanel({ jid, name, type, destination, journey, isLoading,
                 className="absolute left-2 top-3 bottom-3 border-l"
                 style={{ borderColor: color, opacity: 0.4 }}
               />
-              <ul className="space-y-3">
+              <ul>
                 {stops.map((stop, i) => {
                   const status = statuses[i]
                   return (
-                    <li key={`stop-${i}`} ref={i === scrollIndex ? nextStopRef : undefined} className="flex items-start gap-2 relative">
-                      <span className="w-4 shrink-0 flex justify-center pt-0.5">
+                    <li key={`stop-${i}`} ref={i === scrollIndex ? nextStopRef : undefined} className="relative">
+                      <button type="button" className="stop-row" onClick={() => onFocusStop(stop)}
+                        aria-current={selectedStop?.name === stop.name && selectedStop?.lat === stop.lat && selectedStop?.lon === stop.lon || undefined}>
+                      <span className="w-4 shrink-0 flex justify-center">
                         <span
                           className={cn(
                             'relative z-10 size-2.5 rounded-full border border-background shrink-0',
@@ -178,7 +204,7 @@ export function JourneyPanel({ jid, name, type, destination, journey, isLoading,
                           }}
                         />
                       </span>
-                      <div className="flex-1 flex items-baseline justify-between gap-2 min-w-0">
+                      <span className="flex-1 flex items-baseline justify-between gap-2 min-w-0">
                         <span className={cn('text-xs truncate', status === 'passed' ? 'text-muted-foreground' : 'text-foreground/90')}>
                           {stop.name}
                         </span>
@@ -188,13 +214,16 @@ export function JourneyPanel({ jid, name, type, destination, journey, isLoading,
                             <span className="text-red-400 text-[10px]"> +{stop.delayMin}</span>
                           )}
                         </span>
-                      </div>
+                      </span>
+                      <ChevronRight size={13}/>
+                      </button>
                     </li>
                   )
                 })}
               </ul>
             </div>
           </ScrollArea>
+          </>
         )}
       </CardContent>
       )}

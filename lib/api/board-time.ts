@@ -1,3 +1,5 @@
+import type { BoardFlight } from '@/lib/types/flights'
+
 // Shared time helpers for the airport-board fetchers (cph/bll/aar). Each
 // upstream reports times differently — CPH offset-aware ISO datetimes,
 // BLL/AAR bare "HH:MM" Danish-local strings — so "is this flight delayed"
@@ -35,8 +37,21 @@ export function isDelayed(scheduled: string, expected: string): boolean {
   if (isoS !== isoE) return false
   const oneMinute = isoS ? 60_000 : 1
   let diff = e - s
-  // Bare "HH:MM" pairs can wrap midnight (scheduled 23:55, expected 00:10) —
-  // reinterpret a >12h-early gap as a next-day delay.
-  if (!isoS && diff < -720) diff += 1440
+  // Use the nearest day when a bare pair crosses midnight in either direction.
+  if (!isoS && Math.abs(diff) > 720) diff -= Math.sign(diff) * 1440
   return diff >= oneMinute
+}
+
+export function estimatedDate(flight: BoardFlight) {
+  if (flight.expectedDate) return flight.expectedDate
+  const { scheduledDate, scheduled, expected } = flight
+  if (scheduledDate && !scheduled.includes('T') && !expected.includes('T')) {
+    const plan = parseBoardTime(scheduled)
+    const estimate = parseBoardTime(expected)
+    const day = Date.parse(scheduledDate)
+    if (Number.isFinite(day) && plan != null && estimate != null && Math.abs(estimate - plan) > 720) {
+      return new Date(day - Math.sign(estimate - plan) * 86_400_000).toISOString().slice(0, 10)
+    }
+  }
+  return scheduledDate
 }

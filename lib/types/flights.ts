@@ -16,6 +16,10 @@ export interface FlightRoute {
 export interface Aircraft {
   id: string
   callsign: string
+  /** Display value is a registration or hex address, not a flight identifier. */
+  callsignIsFallback?: boolean
+  /** Observation time in epoch milliseconds, before API/client caching. */
+  positionAt?: number
   lat: number
   lon: number
   alt: number
@@ -45,8 +49,15 @@ export interface FlightsResponse {
 export interface BoardFlight {
   /** Flight number, e.g. "SK932" — not an airport IATA code. */
   flightNo: string
+  /** Other flight numbers explicitly listed for this same board row. */
+  flightAliases?: string[]
+  /** The other airport, from the source code or its airport-specific directory. */
+  otherIata?: string
   airline: string
   city: string
+  /** Danish calendar dates (YYYY-MM-DD) when known. Regional times are clock-only. */
+  scheduledDate?: string
+  expectedDate?: string
   scheduled: string
   expected: string
   delayed: boolean

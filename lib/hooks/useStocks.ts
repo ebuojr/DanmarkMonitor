@@ -4,8 +4,8 @@ import { fetcher } from './fetcher'
 
 export function useStocks() {
   return useSWR<{ data: StocksResponse | null; error?: string }>('/api/stocks', fetcher, {
-    refreshInterval: 60_000,
-    revalidateOnFocus: false,
-    dedupingInterval: 55_000,
+    refreshInterval: 120_000,
+    revalidateOnFocus: true,
+    dedupingInterval: 110_000,
   })
 }

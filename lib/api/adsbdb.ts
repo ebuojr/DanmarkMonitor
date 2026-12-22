@@ -40,7 +40,8 @@ interface RawFlightRouteResponse {
 }
 
 function toRouteAirport(raw: RawRouteAirport | undefined): RouteAirport | null {
-  if (!raw || raw.latitude === undefined || raw.longitude === undefined) return null
+  if (!raw || raw.latitude === undefined || raw.longitude === undefined ||
+      !Number.isFinite(raw.latitude) || !Number.isFinite(raw.longitude)) return null
   return {
     iata: raw.iata_code ?? '',
     name: raw.name ?? '',
@@ -91,15 +92,16 @@ export async function lookupRoute(callsign: string): Promise<FlightRoute | null>
     // network/timeout/non-JSON failure falls into the catch below.
     const res = await fetch(`${ADSBDB_BASE}/${encodeURIComponent(key)}`, {
       headers: { 'User-Agent': 'DanmarkMonitor/1.0' },
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(1500),
     })
+    if (!res.ok && res.status !== 404) return null
     json = (await res.json()) as RawFlightRouteResponse
   } catch {
     // Network/upstream/parse failure — do not negative-cache, let it retry.
     return null
   }
 
-  const flightroute = typeof json.response === 'object' ? json.response?.flightroute : undefined
+  const flightroute = typeof json?.response === 'object' ? json.response?.flightroute : undefined
   const origin = toRouteAirport(flightroute?.origin)
   const destination = toRouteAirport(flightroute?.destination)
 
@@ -110,7 +112,7 @@ export async function lookupRoute(callsign: string): Promise<FlightRoute | null>
       origin,
       destination,
     }
-  }
+  } else if (json?.response !== 'unknown callsign') return null
 
   // Genuine resolution (known-unknown or known-route) — safe to cache.
   pruneAndCap()

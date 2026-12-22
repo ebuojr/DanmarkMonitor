@@ -1,9 +1,10 @@
 import type { Aircraft, FlightRoute } from '@/lib/types/flights'
 import { lookupRoutes } from '@/lib/api/adsbdb'
+import { cacheFeed } from '@/lib/api/feed-cache'
 import { distanceToSegmentKm } from '@/lib/geo'
 
-// Free public API — no auth required
-const ADSB_URL = 'https://api.adsb.lol/v2/lat/56.3/lon/10.5/dist/300'
+// The provider rejects radii above 250 nautical miles (HTTP 403).
+const ADSB_URL = 'https://api.adsb.lol/v2/lat/56.3/lon/10.5/dist/250'
 
 // Positions older than this (adsb.lol `seen_pos`/`seen`, seconds) are
 // dropped — a plane that landed or left coverage otherwise lingers at its
@@ -11,7 +12,7 @@ const ADSB_URL = 'https://api.adsb.lol/v2/lat/56.3/lon/10.5/dist/300'
 const MAX_POS_AGE_S = 60
 // Cold-cache adsbdb lookups allowed per poll; unresolved callsigns retry on
 // later polls until the 6h/15min caches warm up.
-const MAX_NEW_LOOKUPS_PER_POLL = 30
+const MAX_NEW_LOOKUPS_PER_POLL = 6
 // A plane further than this from its route's origin→destination great circle
 // is flying a different leg than the typical route (e.g. a repositioned
 // callsign) — flagged so the UI can warn instead of presenting stale data
@@ -47,43 +48,51 @@ interface RawAircraft {
  * aircraft with unresolved callsigns (military/GA/charter) are kept with
  * `route: null` rather than excluded. Lookups are budgeted per poll
  * (MAX_NEW_LOOKUPS_PER_POLL cold lookups, 6 concurrent); the adsbdb client
- * caches hits 6h (15min for confirmed-unknown), so the fleet resolves fully
- * over a couple of minutes and stays warm.
+ * caches hits 6h (15min for confirmed-unknown).
  */
-export async function fetchLiveAircraft(): Promise<Aircraft[]> {
+export const fetchLiveAircraft = cacheFeed(15, async () => {
   const res = await fetch(ADSB_URL, {
-    next: { revalidate: 15 },
+    cache: 'no-store',
     headers: { 'User-Agent': 'DanmarkMonitor/1.0' },
-    signal: AbortSignal.timeout(8000),
+    signal: AbortSignal.timeout(5000),
   })
   if (!res.ok) throw new Error(`adsb.lol fetch failed: ${res.status}`)
-  const json = await res.json() as { ac?: RawAircraft[] }
-  const candidates = (json.ac ?? [])
+  const json = await res.json() as { ac: RawAircraft[]; now: number }
+  const age = (Date.now() - json.now) / 1000
+  if (!Array.isArray(json.ac) || !Number.isFinite(age) || age < -10 || age > MAX_POS_AGE_S) {
+    throw new Error('Invalid or stale ADS-B snapshot')
+  }
+  const candidates = json.ac
     .filter((a) => {
-      if (!a.lat || !a.lon) return false
+      if (!a.hex || !a.lat || !a.lon || !Number.isFinite(a.lat) || !Number.isFinite(a.lon)) return false
       if (a.lat < 54 || a.lat > 58.5 || a.lon < 7 || a.lon > 15.5) return false
-      if (a.alt_baro === 'ground' || a.alt_baro === 0) return false
-      if ((a.seen_pos ?? a.seen ?? Infinity) > MAX_POS_AGE_S) return false
-      return true
+      if (!Number.isFinite(a.alt_baro) || a.alt_baro === 0 || !Number.isFinite(a.track) || !Number.isFinite(a.gs)) return false
+      const seen = a.seen_pos ?? a.seen ?? Infinity
+      return Number.isFinite(seen) && seen >= 0 && seen + Math.max(0, age) <= MAX_POS_AGE_S
     })
     .map((a) => ({
       id: a.hex,
-      callsign: (a.flight ?? a.r ?? a.hex).trim(),
+      callsign: a.flight?.trim() || a.r?.trim() || a.hex,
+      positionAt: json.now - Math.round((a.seen_pos ?? a.seen!) * 1000),
+      flight: a.flight?.trim(),
       lat: a.lat!, lon: a.lon!,
-      alt: typeof a.alt_baro === 'number' ? a.alt_baro : 0,
-      heading: a.track ?? 0,
-      speed: a.gs ?? 0,
+      alt: a.alt_baro as number,
+      heading: a.track!,
+      speed: a.gs!,
       category: a.t ?? '',
     }))
 
-  const routes = await lookupRoutes(candidates.map((a) => a.callsign), MAX_NEW_LOOKUPS_PER_POLL)
+  // Registrations and transponder addresses are not flight callsigns.
+  const routes = await lookupRoutes(candidates.flatMap((a) => a.flight ? [a.flight] : []), MAX_NEW_LOOKUPS_PER_POLL)
 
-  return candidates.map((a): Aircraft => {
-    const route = routes.get(a.callsign) ?? null
+  const aircraft = candidates.map(({ flight, ...a }): Aircraft => {
+    const route = flight ? routes.get(flight) ?? null : null
     return {
       ...a,
+      callsignIsFallback: flight ? undefined : true,
       route,
       routeMismatch: route ? routeMismatch(a, route) : undefined,
     }
   })
-}
+  return { aircraft, updatedAt: new Date(json.now).toISOString() }
+})

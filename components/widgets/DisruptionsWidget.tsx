@@ -1,78 +1,147 @@
 'use client'
 
 import { useState } from 'react'
+import { Bus, ChevronDown, ChevronRight, Construction, Ship, TrainFront } from 'lucide-react'
 import { useDisruptions } from '@/lib/hooks/useDisruptions'
-import type { Disruption } from '@/lib/api/hafas'
-import { TYPE_COLOR } from '@/lib/map/palette'
+import { useRoadTraffic } from '@/lib/hooks/useRoadTraffic'
+import { useVehicles } from '@/lib/hooks/useVehicles'
+import { ROAD_CATEGORIES, VEHICLE_TYPES } from '@/lib/map/palette'
 import { WidgetSkeleton, WidgetError } from '@/components/ui/widget-state'
+import type { FocusTarget } from '@/components/map/DenmarkMap'
+import { timeLabel } from '@/lib/display'
+import { vehicleResults } from '@/lib/list-navigation'
+import { roadLocation } from '@/lib/roads'
 
-// Sidebar is one scroll column, so cap the visible list; a full disruption
-// feed is 50+ bus reroutes and would dominate the panel.
-const INITIAL = 5
+interface Props {
+  onFocus: (target: FocusTarget) => void
+  activeTarget?: FocusTarget | null
+}
 
-function DisruptionRow({ d }: { d: Disruption }) {
-  const [open, setOpen] = useState(false)
-  const color = TYPE_COLOR[d.type] ?? '#94a3b8'
-  const period = d.end ? `til ${d.end}` : d.start ? `fra ${d.start}` : null
+const PAGE_SIZE = 60
+const vehicleLabels = Object.fromEntries(VEHICLE_TYPES.map(({ type, label }) => [type, label]))
+// The mobile drawer can unmount on selection. Keep the filters only as long as that target lives.
+const vehicleFilters = new WeakMap<FocusTarget, { query: string; type: string; limit: number }>()
+
+export function DisruptionsWidget({ onFocus, activeTarget }: Props) {
+  const [notices, setNotices] = useState(false)
+  const [filters, setFilters] = useState(() =>
+    (activeTarget && vehicleFilters.get(activeTarget)) || { query: '', type: '', limit: PAGE_SIZE })
+  const { data, isLoading, error } = useVehicles(undefined, !notices)
+  const feed = data?.data
+  const { targets, total } = vehicleResults(notices ? [] : feed?.vehicles ?? [], filters)
+  const count = total === 1 ? '1 køretøj' : `${total} køretøjer`
 
   return (
-    <button
-      onClick={() => setOpen((o) => !o)}
-      className="flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left hover:bg-muted/50 transition-colors"
-    >
-      <span className="mt-1 size-2 shrink-0 rounded-full border border-black/20" style={{ backgroundColor: color }} />
-      <div className="min-w-0 flex-1">
-        <p className={`text-xs font-medium text-foreground ${open ? '' : 'line-clamp-2'}`}>{d.head}</p>
-        {open && d.text && <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">{d.text}</p>}
-        <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-muted-foreground/70">
-          {d.company && <span className="uppercase tracking-wide">{d.company}</span>}
-          {period && <span>· {period}</span>}
-        </div>
+    <div className="detail-block">
+      <div className="segments" role="group" aria-label="Kollektiv trafik">
+        <button type="button" aria-pressed={!notices} onClick={() => setNotices(false)}>Køretøjer</button>
+        <button type="button" aria-pressed={notices} onClick={() => setNotices(true)}>Trafikmeldinger</button>
       </div>
-    </button>
+      {notices ? <Notices /> : isLoading ? <WidgetSkeleton lines={5} /> : error || !feed ?
+        <WidgetError label="Køretøjernes positioner er ikke tilgængelige lige nu" /> :
+        <>
+          <p className="source">Rejseplanen · Beregnede positioner kl. {timeLabel(feed.updatedAt)}</p>
+          {feed.partial && <p className="attention">{feed.railAvailable === false ? 'Togdata mangler.' :
+            feed.roadAvailable === false ? 'Busdata mangler.' : 'Nogle positioner mangler.'}</p>}
+          {feed.capped && <p className="subtle">Rejseplanen viser kun et udvalg af køretøjer.</p>}
+          <input type="search" className="road-select" placeholder="Søg på linje eller destination"
+            aria-label="Søg på linje eller destination" value={filters.query}
+            onChange={event => setFilters({ ...filters, query: event.target.value, limit: PAGE_SIZE })} />
+          <select className="road-select" aria-label="Filtrer efter køretøjstype" value={filters.type}
+            onChange={event => setFilters({ ...filters, type: event.target.value, limit: PAGE_SIZE })}>
+            <option value="">Alle køretøjer</option>
+            {VEHICLE_TYPES.map(({ type, label }) =>
+              (type === filters.type || feed.vehicles.some(v => v.type === type)) &&
+              <option key={type} value={type}>{label}</option>
+            )}
+          </select>
+          <p className="subtle" role="status">{total ? (targets.length < total ? `Viser ${targets.length} af ${count}` : count) :
+            filters.query.trim() || filters.type ? 'Ingen matchende køretøjer' : 'Ingen tilgængelige positioner'}</p>
+          {targets.map(target => (
+            <button type="button" key={target.jid} className="map-list-row"
+              aria-current={activeTarget?.kind === 'vehicle' && activeTarget.jid === target.jid || undefined}
+              onClick={() => {
+                vehicleFilters.set(target, filters)
+                onFocus(target)
+              }}>
+              {target.type === 'ferry' ? <Ship size={17}/> : target.type === 'bus' ? <Bus size={17} /> : <TrainFront size={17} />}
+              <span>{target.name || 'Ukendt linje'}<small>{vehicleLabels[target.type]} · {target.destination ? 'Mod ' + target.destination : 'Ukendt destination'}</small></span>
+              <ChevronRight size={16} />
+            </button>
+          ))}
+          {targets.length < total && <button type="button" className="text-action"
+            onClick={() => setFilters({ ...filters, limit: filters.limit + PAGE_SIZE })}>Vis flere køretøjer</button>}
+        </>
+      }
+    </div>
   )
 }
 
-export function DisruptionsWidget() {
+function Notices() {
   const { data, isLoading, error } = useDisruptions()
-  const [expanded, setExpanded] = useState(false)
-
-  if (isLoading) {
-    return (
-      <div className="px-2">
-        <WidgetSkeleton lines={4} />
-      </div>
-    )
-  }
-
-  if (error || !data?.data) {
-    return (
-      <div className="px-2">
-        <WidgetError label="Trafikmeldinger utilgængelige" />
-      </div>
-    )
-  }
-
-  const all = data.data.disruptions
-  if (!all.length) {
-    return <p className="px-3 py-2 text-xs text-muted-foreground">Ingen aktuelle trafikmeldinger</p>
-  }
-
-  const shown = expanded ? all : all.slice(0, INITIAL)
-
+  if (isLoading) return <WidgetSkeleton lines={4} />
+  if (error || !data?.data) return <WidgetError label="Trafikmeldinger er ikke tilgængelige" />
+  const { disruptions, partial, capped } = data.data
   return (
-    <div className="space-y-0.5">
-      {shown.map((d) => (
-        <DisruptionRow key={d.id} d={d} />
-      ))}
-      {all.length > INITIAL && (
-        <button
-          onClick={() => setExpanded((e) => !e)}
-          className="w-full px-2 py-1.5 text-[11px] font-medium text-muted-foreground hover:text-foreground transition-colors"
-        >
-          {expanded ? 'Vis færre' : `Vis ${all.length - INITIAL} flere`}
-        </button>
+    <>
+      <p className="source">Rejseplanen · Hentet {timeLabel(data.updatedAt)}</p>
+      {partial && <p className="attention">Kun nogle trafikmeldinger er tilgængelige.</p>}
+      {capped && <p className="subtle">Der vises et udvalg af meldinger.</p>}
+      {!disruptions.length && !partial && <p className="subtle">Ingen aktuelle trafikmeldinger</p>}
+      {disruptions.map(d =>
+        <details key={d.id} className="notice">
+          <summary>
+            {d.type === 'bus' || /bus/i.test(d.company) ? <Bus size={17}/> : <TrainFront size={17}/>}
+            <span>{d.head}<small>{[d.company, d.end && 'Til ' + d.end].filter(Boolean).join(' · ')}</small></span>
+            <ChevronDown size={16}/>
+          </summary>
+          <p>{d.text || 'Ingen yderligere oplysninger'}</p>
+        </details>
       )}
+    </>
+  )
+}
+
+export function RoadWidget({ onFocus, activeTarget }: Props) {
+  const { data, error, isLoading } = useRoadTraffic()
+  const [filter, setFilter] = useState('')
+  const [query, setQuery] = useState('')
+  if (isLoading) return <WidgetSkeleton lines={5} />
+  if (error || !data?.data) return <WidgetError label="Vejmeldinger er ikke tilgængelige" />
+  const { features, partial, unavailableCategories } = data.data
+  const needle = query.trim().toLocaleLowerCase('da-DK')
+  const events = features.filter(({ properties: p }) =>
+    p && (!filter || p.category === filter) &&
+    (!needle || [p.header, p.title, p.kommune, p.direction].join(' ').toLocaleLowerCase('da-DK').includes(needle)))
+  return (
+    <div className="detail-block">
+      <p className="source">Vejdirektoratet · Hentet {timeLabel(data.updatedAt)}</p>
+      {partial && <p className="attention">Nogle kategorier kunne ikke hentes.</p>}
+      <input type="search" className="road-select" placeholder="Søg efter vej eller kommune" aria-label="Søg i vejmeldinger"
+        value={query} onChange={event => setQuery(event.target.value)} />
+      <select className="road-select" value={filter} onChange={e => setFilter(e.target.value)} aria-label="Filtrer vejmeldinger">
+        <option value="">Alle vejmeldinger ({features.length})</option>
+        {ROAD_CATEGORIES.map(c => {
+          const unavailable = unavailableCategories?.includes(c.category)
+          return <option key={c.category} value={c.category} disabled={unavailable}>
+            {c.label} ({unavailable ? 'ukendt' : features.filter(f => f.properties?.category === c.category).length})
+          </option>
+        })}
+      </select>
+      {!events.length && <p className="subtle">{needle ? 'Ingen matchende vejmeldinger' : partial ? 'Ingen meldinger i de tilgængelige data' : 'Ingen aktuelle meldinger i denne kategori'}</p>}
+      {events.map(f => {
+        const { category, title, header, kommune, direction, featureId } = f.properties
+        const [lon, lat] = f.geometry.coordinates
+        return (
+          <button key={`${category}-${featureId}`} className="road-row"
+            aria-current={activeTarget?.kind === 'road' && activeTarget.props.featureId === featureId && activeTarget.props.category === category || undefined}
+            onClick={() => onFocus({ kind: 'road', lon, lat, props: { category, featureId } })}>
+            <Construction size={17} />
+            <span>{roadLocation({ header, title, kommune })}<small>{[title, direction].filter(Boolean).join(' · ')}</small></span>
+            <ChevronRight size={16}/>
+          </button>
+        )
+      })}
     </div>
   )
 }

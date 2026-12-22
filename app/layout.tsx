@@ -1,14 +1,18 @@
 import type { Metadata, Viewport } from 'next'
-import { Geist, Geist_Mono } from 'next/font/google'
 import './globals.css'
-
-const geistSans = Geist({ variable: '--font-sans', subsets: ['latin'] })
-const geistMono = Geist_Mono({ variable: '--font-geist-mono', subsets: ['latin'] })
+import './monitor.css'
+import './glass.css'
+import './statistics.css'
+import './header.css'
+import './news.css'
 
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
-  viewportFit: 'cover',
+  // Let iOS account for the host browser's bars and sensor housing once.
+  viewportFit: 'contain',
+  interactiveWidget: 'resizes-content',
+  themeColor: '#000000',
 }
 
 export const metadata: Metadata = {
@@ -17,10 +21,10 @@ export const metadata: Metadata = {
     template: '%s — Danmark Monitor',
   },
   description:
-    'Realtids situationsoverblik over Danmark — live vejr, energi, transport, vejtrafikk, elpriser, nyheder og Storebælt-kamera i ét command center.',
+    'Følg Danmark på et interaktivt kort med vejr, elpriser, energiproduktion, tog, busser, vejtrafik, fly, nyheder og nøgletal for alle 98 kommuner.',
   keywords: [
     'Danmark', 'live kort', 'vejr', 'DMI', 'energi', 'elspot', 'transport', 'S-tog',
-    'metro', 'bus', 'vejtrafikk', 'nyheder', 'Storebælt', 'realtid', 'dashboard',
+    'kommuner', 'statistik', 'befolkning', 'metro', 'bus', 'vejtrafik', 'nyheder', 'fly', 'realtid', 'dashboard',
   ],
   authors: [{ name: 'DanmarkMonitor' }],
   creator: 'DanmarkMonitor',
@@ -41,7 +45,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="da" className={`dark ${geistSans.variable} ${geistMono.variable}`}>
+    <html lang="da" className="dark">
       <body className="overflow-hidden antialiased">{children}</body>
     </html>
   )

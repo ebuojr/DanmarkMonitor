@@ -1,245 +1,374 @@
 'use client'
 
-import { useState, useCallback, useEffect, useRef } from 'react'
+import { useState, useCallback, useEffect, useRef, useSyncExternalStore, type Dispatch, type SetStateAction } from 'react'
 import dynamic from 'next/dynamic'
-import { Map, PanelRight, Search } from 'lucide-react'
-import { Sidebar } from './Sidebar'
-import { NewsTicker } from './NewsTicker'
-import type { LayerType, MapStyle, DenmarkMapHandle } from '@/components/map/DenmarkMap'
+import { Drawer } from '@base-ui/react/drawer'
+import { Popover } from '@base-ui/react/popover'
+import { Search, PanelLeftClose, PanelLeftOpen, Layers, Plus, Minus, Scan, RotateCw, X, Newspaper, ChevronDown, ArrowLeft, ChevronRight, List } from 'lucide-react'
+import { Sidebar, PocketSummary, pages, type Page } from './Sidebar'
+import { FeedStatus } from './FeedStatus'
+import { Logo } from './Logo'
+import type { LayerType, MapStyle, DenmarkMapHandle, FocusTarget } from '@/components/map/DenmarkMap'
 import type { VehicleType } from '@/lib/types/transport'
 import { VEHICLE_TYPE_IDS, ROAD_CATEGORY_IDS } from '@/lib/map/palette'
 import { useLocalStorageState, setCodec, enumCodec } from '@/lib/hooks/useLocalStorageState'
-import { LayerControls } from '@/components/map/LayerControls'
+import { useCityWeather } from '@/lib/hooks/useCityWeather'
+import { useVisibleViewport } from '@/lib/hooks/useVisibleViewport'
+import { CITIES } from '@/lib/forecast'
+import { timeLabel, dateLabel } from '@/lib/display'
+import { useStatistics } from '@/lib/hooks/useStatistics'
+import { national, areaName, statNumber } from '@/lib/statistics'
+import type { StatSelection } from '@/lib/types/statistics'
+import { ColumnNote, MetricPicker, StatisticsPocket, StatCaption, StatKey } from '@/components/statistics/StatisticsControls'
+import { FilterMenu, LayerControls } from '@/components/map/LayerControls'
 import { MapStyleToggle } from '@/components/map/MapStyleToggle'
+import { NewsReader } from '@/components/news/NewsReader'
 import { SearchModal } from '@/components/search/SearchModal'
 import type { SearchResult } from '@/components/search/useSearchIndex'
-import { cn } from '@/lib/utils'
 
-const DenmarkMap = dynamic(() => import('@/components/map/DenmarkMap').then((m) => m.DenmarkMap), {
+const DenmarkMap = dynamic(() => import('@/components/map/DenmarkMap').then(m => m.DenmarkMap), {
   ssr: false,
-  loading: () => <div className="size-full bg-background" />,
+  loading: () => <div className="map-fallback" role="status">Henter kort…</div>,
 })
 
-type MobileTab = 'map' | 'info'
+const defaultLayers = new Set<LayerType>(['weather'])
+const noLayers = new Set<LayerType>()
+const layerCodec = setCodec<LayerType>(['weather', 'energy', 'transport', 'roadtraffic', 'flights', 'ships'])
+const vehicleCodec = setCodec(VEHICLE_TYPE_IDS)
+const roadCodec = setCodec(ROAD_CATEGORY_IDS)
+const styleCodec = enumCodec<MapStyle>(['light', 'dark', 'satellite'])
+const statViewCodec = enumCodec<'2d' | '3d'>(['2d', '3d'])
+const cityCodec = enumCodec(CITIES.map(c => c.name))
+const smallScreen = '(max-width: 899px), (max-height: 530px)'
+function subscribeLayout(onChange: () => void) {
+  const media = window.matchMedia(smallScreen)
+  media.addEventListener('change', onChange)
+  return () => media.removeEventListener('change', onChange)
+}
 
-const ALL_LAYERS: readonly LayerType[] = ['weather', 'energy', 'transport', 'roadtraffic', 'flights']
-const DEFAULT_LAYERS: Set<LayerType> = new Set(ALL_LAYERS)
-
-// Persisted user choices — hydration-safe (defaults first paint, storage
-// after mount), tolerant of corrupt/stale values. Bump .v1 on breaking
-// shape changes.
-const LAYERS_CODEC = setCodec(ALL_LAYERS)
-const VEHICLE_TYPES_CODEC = setCodec(VEHICLE_TYPE_IDS)
-const ROAD_CATEGORIES_CODEC = setCodec(ROAD_CATEGORY_IDS)
-const MAP_STYLE_CODEC = enumCodec<MapStyle>(['light', 'dark', 'satellite'])
+function toggle<T>(set: Dispatch<SetStateAction<Set<T>>>, item: T) {
+  set(old => {
+    const next = new Set(old)
+    if (!next.delete(item)) next.add(item)
+    return next
+  })
+}
 
 export function CommandCenter() {
-  const [activeLayers, setActiveLayers] = useLocalStorageState(
-    'danmark-monitor.active-layers.v1', DEFAULT_LAYERS, LAYERS_CODEC)
-  // Sub-filters within the transport/roadtraffic layers — the map legend's
-  // rows toggle these. Default: everything visible.
-  const [vehicleTypes, setVehicleTypes] = useLocalStorageState<Set<VehicleType>>(
-    'danmark-monitor.vehicle-types.v1', new Set(VEHICLE_TYPE_IDS), VEHICLE_TYPES_CODEC)
-  const [roadCategories, setRoadCategories] = useLocalStorageState<Set<string>>(
-    'danmark-monitor.road-categories.v1', new Set(ROAD_CATEGORY_IDS), ROAD_CATEGORIES_CODEC)
-  // Stored 'light' repaints from the hardcoded dark <html> class one frame
-  // after hydration — accepted; a pre-hydration inline script isn't worth it.
-  const [mapStyle, setMapStyle] = useLocalStorageState<MapStyle>(
-    'danmark-monitor.map-style.v1', 'dark', MAP_STYLE_CODEC)
-  const [mobileTab, setMobileTab] = useState<MobileTab>('map')
-  const [searchOpen, setSearchOpen] = useState(false)
-  const mapHandle = useRef<DenmarkMapHandle>(null)
-
-  useEffect(() => {
-    if (mapStyle === 'light') {
-      document.documentElement.classList.remove('dark')
-    } else {
-      document.documentElement.classList.add('dark')
+  useVisibleViewport()
+  const compact = useSyncExternalStore(subscribeLayout, () => window.matchMedia(smallScreen).matches, () => false)
+  const [activeLayers, setLayers] = useLocalStorageState('danmark-monitor.active-layers.v2', defaultLayers, layerCodec)
+  const [vehicleTypes, setVehicles] = useLocalStorageState<Set<VehicleType>>(
+    'danmark-monitor.vehicle-types.v2', new Set(VEHICLE_TYPE_IDS), vehicleCodec)
+  const [roadCategories, setRoads] = useLocalStorageState<Set<string>>(
+    'danmark-monitor.road-categories.v1', new Set(ROAD_CATEGORY_IDS), roadCodec)
+  const [mapStyle, setStyle] = useLocalStorageState<MapStyle>('danmark-monitor.map-style.v3', 'dark', styleCodec)
+  const [city, setCity] = useLocalStorageState<string>('danmark-monitor.city.v1', CITIES[0].name, cityCodec)
+  const [page, setPage] = useState<Page>('overview')
+  const [statSelection, setStatSelection] = useState<StatSelection>(national)
+  const [statFocus, requestStatFocus] = useState(0)
+  const [statMode, setStatMode] = useLocalStorageState<'2d' | '3d'>('danmark-monitor.stat-view.v1', '3d', statViewCodec)
+  const columns = statMode === '3d'
+  const inStatistics = page === 'statistics'
+  const statView = useStatistics(statSelection, inStatistics, statFocus)
+  const [collapsed, setCollapsed] = useState(false)
+  const [activeTarget, setActiveTarget] = useState<FocusTarget | null>(null)
+  const [returnPage, setReturnPage] = useState<Page | null>(null)
+  const [airportSearch, setAirportSearch] = useState(0)
+  // A choropleth temporarily hides live markers without overwriting the user's saved layers.
+  const visibleLayers = inStatistics ? noLayers : activeLayers
+  const layerList = [...visibleLayers].reverse().find(layer => layer !== 'weather')
+  const map = useRef<DenmarkMapHandle | null>(null)
+  const pendingTarget = useRef<FocusTarget | null>(null)
+  // The lists can be ready before the asynchronous MapLibre module.
+  const attachMap = useCallback((handle: DenmarkMapHandle | null) => {
+    map.current = handle
+    if (handle && pendingTarget.current) {
+      handle.focus(pendingTarget.current)
+      pendingTarget.current = null
     }
-  }, [mapStyle])
-
-  const handleLayerToggle = useCallback((layer: LayerType) => {
-    setActiveLayers((prev) => {
-      const next = new Set(prev)
-      if (next.has(layer)) next.delete(layer)
-      else next.add(layer)
-      return next
-    })
-  }, [setActiveLayers])
-
-  const handleVehicleTypeToggle = useCallback((type: VehicleType) => {
-    setVehicleTypes((prev) => {
-      const next = new Set(prev)
-      if (next.has(type)) next.delete(type)
-      else next.add(type)
-      return next
-    })
-  }, [setVehicleTypes])
-  const handleVehicleTypesReset = useCallback(() => setVehicleTypes(new Set(VEHICLE_TYPE_IDS)), [setVehicleTypes])
-
-  const handleRoadCategoryToggle = useCallback((category: string) => {
-    setRoadCategories((prev) => {
-      const next = new Set(prev)
-      if (next.has(category)) next.delete(category)
-      else next.add(category)
-      return next
-    })
-  }, [setRoadCategories])
-  const handleRoadCategoriesReset = useCallback(() => setRoadCategories(new Set(ROAD_CATEGORY_IDS)), [setRoadCategories])
-
-  // Global ⌘K / Ctrl+K to open the search modal — prevent the browser's own
-  // "focus address bar" binding from firing at the same time.
+  }, [])
+  const deselect = useCallback(() => setActiveTarget(null), [])
+  const clearFocus = () => {
+    pendingTarget.current = null
+    map.current?.clear()
+    setActiveTarget(null)
+    setReturnPage(null)
+  }
+  const [sheet, setSheet] = useState(false)
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [newsOpen, setNewsOpen] = useState(false)
+  // News opened from the phone overview leads back to it.
+  const newsFromSheet = useRef(false)
+  const openNews = () => {
+    newsFromSheet.current = sheet
+    setSheet(false)
+    setNewsOpen(true)
+  }
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault()
+    if (!compact) queueMicrotask(() => setSheet(false))
+  }, [compact])
+  const cityWeather = useCityWeather()
+  const place = cityWeather.conditions.find(c => c.city.name === city) ?? cityWeather.conditions[0]
+  const dark = mapStyle !== 'light'
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', dark)
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#000000' : '#f4f5f6')
+  }, [dark])
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        setSheet(false)
+        setNewsOpen(false)
         setSearchOpen(true)
+      } else if (event.key === 'Escape' && !event.defaultPrevented && !searchOpen && !newsOpen && !sheet &&
+        !document.querySelector('[data-popup-open]')) {
+        if (document.querySelector('.map-detail')) map.current?.clear()
+        else {
+          pendingTarget.current = null
+          map.current?.clear()
+          setReturnPage(null)
+          if (inStatistics) map.current?.home()
+          setPage('overview')
+        }
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [])
+  }, [searchOpen, newsOpen, sheet, inStatistics])
 
-  const handleSearchSelect = useCallback((result: SearchResult) => {
-    if (result.link) {
-      window.open(result.link, '_blank', 'noopener')
-    } else if (result.target) {
-      mapHandle.current?.focus(result.target)
-      setMobileTab('map')
+  const toggleVehicle = useCallback((type: VehicleType) => toggle(setVehicles, type), [setVehicles])
+  const toggleRoad = useCallback((id: string) => toggle(setRoads, id), [setRoads])
+  const navigate = (next: Page) => {
+    clearFocus()
+    if (inStatistics && next !== 'statistics') map.current?.home()
+    if (next === 'statistics') setStatSelection(national)
+    setPage(next)
+    if (compact) setSheet(true)
+    else setCollapsed(false)
+  }
+  const chooseStat = (next: StatSelection, showMap = false) => {
+    if (!inStatistics) clearFocus()
+    setStatSelection(next)
+    if (showMap) requestStatFocus(n => n + 1)
+    setPage('statistics')
+    if (compact && showMap) setSheet(false)
+    if (!compact) setCollapsed(false)
+  }
+  const statistics = { view: statView, select: chooseStat, columns }
+  const exitStatistics = () => {
+    setPage('overview')
+    setSheet(false)
+    map.current?.home()
+  }
+  const selectCity = (name: string) => {
+    setCity(name)
+    navigate('weather')
+  }
+  const enable = (layer: LayerType) => {
+    setLayers(prev => prev.has(layer) ? prev : new Set([...prev, layer]))
+    setSheet(false)
+  }
+  const focus = (target: FocusTarget) => {
+    switch (target.kind) {
+      case 'vehicle': enable('transport'); break
+      case 'board': case 'flight': enable('flights'); break
+      case 'ship': enable('ships'); break
+      case 'turbine': case 'solar': enable('energy'); break
+      case 'road': enable('roadtraffic'); break
+      case 'point':
+        if (target.label) enable('flights')
+        else enable('weather')
+        break
+    }
+    setActiveTarget(target)
+    setReturnPage(page !== 'overview' && sheet ? page : null)
+    if (map.current) map.current.focus(target)
+    else pendingTarget.current = target
+  }
+  const searchSelect = (result: SearchResult) => {
+    if (result.emissions) {
+      chooseStat({ code: national.code, metric: 'forest' })
+      if (compact) setSheet(true)
+    } else if (result.statistic) chooseStat(result.statistic, true)
+    else if (result.link) window.open(result.link, '_blank', 'noopener,noreferrer')
+    else if (result.target) {
+      if (inStatistics) setPage('overview')
+      if (result.group === 'cities') {
+        setCity(result.primary)
+        enable('weather')
+      }
+      focus(result.target)
+      if (result.group === 'airports') {
+        // Even when another board is already open, start at this airport.
+        setAirportSearch(previous => previous + 1)
+        setPage('flights')
+        if (compact) setReturnPage('flights')
+        else setCollapsed(false)
+      }
     }
     setSearchOpen(false)
-  }, [])
+  }
+  const locateCity = (name: string) => {
+    const city = CITIES.find(item => item.name === name)
+    if (!city) return
+    setCity(name)
+    focus({ kind: 'point', lon: city.lon, lat: city.lat, zoom: 10 })
+  }
+  const panel = { page, statistics, place, cityWeather, navigate, select: locateCity, focus, showLayer: enable, activeTarget, clearFocus, openNews }
+  const vehicleFilters = { vehicleTypes, onVehicleTypeToggle: toggleVehicle, roadCategories, onRoadCategoryToggle: toggleRoad }
+
+  const filters = {
+    ...vehicleFilters, value: mapStyle, onChange: setStyle,
+    onReset: () => {
+      if (inStatistics) exitStatistics()
+      setVehicles(new Set(VEHICLE_TYPE_IDS))
+      setRoads(new Set(ROAD_CATEGORY_IDS))
+      setLayers(defaultLayers)
+    },
+  }
 
   return (
-    // dvh (not vh): mobile browser chrome must not crop the tab bar or
-    // footer. Top safe-area padding keeps the header clear of the notch —
-    // viewportFit: 'cover' extends the page under it.
-    <div className="flex flex-col h-dvh overflow-hidden bg-background text-foreground pt-[env(safe-area-inset-top)]">
-      {/* Header */}
-      <header className="shrink-0 flex items-center justify-between gap-4 border-b border-border px-4 h-11">
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2">
-            <span className="size-2 rounded-full bg-green-500 animate-pulse" />
-            <span className="text-sm font-semibold tracking-tight">
-              Danmark<span className="text-muted-foreground font-normal">Monitor</span>
-            </span>
-          </div>
-          <span className="hidden sm:block text-[10px] text-muted-foreground/50 border-l border-border pl-3">
-            LIVE SITUATIONAL AWARENESS
-          </span>
-        </div>
+    <main className="monitor" data-statistics={inStatistics} data-collapsed={collapsed} data-style={mapStyle} data-sheet={sheet}>
+      <DenmarkMap ref={attachMap} activeLayers={visibleLayers} statistics={inStatistics ? statistics : undefined} mapStyle={mapStyle} {...vehicleFilters}
+        onDeselect={deselect} cities={cityWeather.conditions} selectedCity={city} onCitySelect={selectCity} />
 
-        <div className="flex items-center gap-3">
-          <button
-            onClick={() => setSearchOpen(true)}
-            title="Søg (⌘K)"
-            className="flex items-center gap-2 rounded-md border border-border bg-muted px-2 py-1 min-h-8 text-xs text-muted-foreground transition-colors hover:text-foreground hover:bg-muted/80"
-          >
-            <Search size={13} />
-            <span className="hidden sm:inline">Søg…</span>
-            <kbd className="hidden sm:inline-flex items-center rounded border border-border bg-background px-1 py-0.5 text-[10px] font-mono text-muted-foreground/70">
-              ⌘K
-            </kbd>
+      {/* Floating pieces on desktop, a single search bar on phones and tablets. */}
+      <div className="topbar">
+      <header className="mast">
+        <button className="wordmark" onClick={() => { map.current?.home(); navigate('overview') }} aria-label="DanmarkMonitor – vis overblik">
+          <Logo/><span>Danmark Monitor</span>
+        </button>
+        <FeedStatus place={place} cityWeather={cityWeather} />
+        {!compact && (
+          <button className="icon-btn" aria-expanded={!collapsed} aria-label={collapsed ? 'Vis overblik' : 'Skjul overblik'}
+            onClick={() => { clearFocus(); setCollapsed(!collapsed) }}>
+            {collapsed ? <PanelLeftOpen size={19}/> : <PanelLeftClose size={19}/>}
           </button>
-          <a
-            href="https://github.com/ebuojr/DanmarkMonitor"
-            target="_blank"
-            rel="noopener noreferrer"
-            title="GitHub"
-            className="p-2 -m-2 text-foreground/70 hover:text-foreground transition-colors"
-          >
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
-              <path d="M12 2C6.477 2 2 6.484 2 12.021c0 4.428 2.865 8.184 6.839 9.504.5.092.682-.217.682-.482 0-.237-.009-.868-.013-1.703-2.782.605-3.369-1.342-3.369-1.342-.454-1.154-1.11-1.462-1.11-1.462-.908-.62.069-.608.069-.608 1.003.07 1.531 1.032 1.531 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.026 2.747-1.026.546 1.378.202 2.397.1 2.65.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482C19.138 20.2 22 16.447 22 12.021 22 6.484 17.522 2 12 2z" />
-            </svg>
-          </a>
-          <div className="hidden lg:flex">
-            <LayerControls activeLayers={activeLayers} onToggle={handleLayerToggle} />
-          </div>
-
-          {/* Map style toggle */}
-          <div className="hidden sm:flex">
-            <MapStyleToggle value={mapStyle} onChange={setMapStyle} showLabels />
-          </div>
-        </div>
-
-        <div className="flex items-center gap-3 text-[11px] text-muted-foreground">
-          <span className="hidden md:block">
-            {new Date().toLocaleDateString('da-DK', { weekday: 'short', day: 'numeric', month: 'short' })}
-          </span>
-          <span className="hidden sm:block">
-            <LiveClock />
-          </span>
-        </div>
+        )}
       </header>
 
-      {/* Main content */}
-      <main className="flex flex-1 min-h-0 overflow-hidden">
-        <div className={cn('flex-1 min-w-0 relative flex-col', mobileTab === 'map' ? 'flex' : 'hidden', 'lg:flex')}>
-          {/* Mobile-only map controls bar */}
-          {/* Chrome-less horizontal scroll: at 360px the five layer buttons +
-              style toggle don't all fit at touch size. */}
-          <div className="lg:hidden shrink-0 flex items-center justify-between gap-2 px-3 py-2 border-b border-border bg-background/90 backdrop-blur-sm overflow-x-auto no-scrollbar">
-            <div className="shrink-0"><LayerControls activeLayers={activeLayers} onToggle={handleLayerToggle} /></div>
-            <div className="shrink-0"><MapStyleToggle value={mapStyle} onChange={setMapStyle} /></div>
-          </div>
-          <DenmarkMap
-            ref={mapHandle}
-            activeLayers={activeLayers}
-            mapStyle={mapStyle}
-            vehicleTypes={vehicleTypes}
-            roadCategories={roadCategories}
-            onVehicleTypeToggle={handleVehicleTypeToggle}
-            onVehicleTypesReset={handleVehicleTypesReset}
-            onRoadCategoryToggle={handleRoadCategoryToggle}
-            onRoadCategoriesReset={handleRoadCategoriesReset}
-          />
-        </div>
-
-        <div className={cn('h-full', mobileTab === 'info' ? 'flex' : 'hidden', 'lg:flex')}>
-          <Sidebar />
-        </div>
-      </main>
-
-      {/* Mobile tab bar */}
-      <nav className="lg:hidden shrink-0 flex border-t border-border bg-background pb-[env(safe-area-inset-bottom)]">
-        <button
-          onClick={() => setMobileTab('map')}
-          className={cn('flex flex-1 flex-col items-center justify-center min-h-11 py-2 gap-0.5 text-[10px] font-medium transition-colors', mobileTab === 'map' ? 'text-primary' : 'text-muted-foreground')}
-        >
-          <Map size={16} />
-          Kort
+      <div className="map-actions">
+        <button className="search-launch glass" aria-label="Søg på kortet" onClick={() => setSearchOpen(true)}>
+          <Search size={19}/><span>{compact ? 'Søg i Danmark' : 'Søg by, kommune, tog, skib…'}</span><kbd>Ctrl K</kbd>
         </button>
-        <button
-          onClick={() => setMobileTab('info')}
-          className={cn('flex flex-1 flex-col items-center justify-center min-h-11 py-2 gap-0.5 text-[10px] font-medium transition-colors', mobileTab === 'info' ? 'text-primary' : 'text-muted-foreground')}
-        >
-          <PanelRight size={16} />
-          Info
+        <LocalClock />
+        {!compact && <button className="style-launch glass" onClick={openNews} aria-haspopup="dialog">
+          <Newspaper size={19}/><span>Nyheder</span>
+        </button>}
+        {compact ? <FilterMenu {...filters} inHeader/> : <Popover.Root>
+          <Popover.Trigger className="style-launch glass" aria-label="Vælg korttype" title="Korttype">
+            <Layers size={19} /><span>Korttype</span><ChevronDown size={15}/>
+          </Popover.Trigger>
+          <Popover.Portal>
+            <Popover.Positioner className="popover-position" sideOffset={10} align="end" collisionPadding={12}>
+              <Popover.Popup className="style-menu glass">
+                <div className="menu-head"><Popover.Title>Korttype</Popover.Title>
+                  <Popover.Close className="icon-btn" aria-label="Luk korttype"><X size={17} /></Popover.Close>
+                </div>
+                <MapStyleToggle value={mapStyle} onChange={setStyle} />
+              </Popover.Popup>
+            </Popover.Positioner>
+          </Popover.Portal>
+        </Popover.Root>}
+      </div>
+      </div>
+
+      {!compact && !collapsed && <aside className="desktop-panel glass" aria-label="Information">
+        <Sidebar key={airportSearch} {...panel} />
+      </aside>}
+      <div className="map-dock">
+        {compact && <Drawer.Root open={sheet} onOpenChange={open => { if (open && !inStatistics) setPage('overview'); setSheet(open) }}>
+          {/* The swipe area also contains our visible, keyboard-operable trigger. */}
+          <Drawer.SwipeArea className="pocket-wrap" swipeDirection="up" aria-hidden={false}>
+            {inStatistics ? <StatisticsPocket view={statView} columns={columns} open={() => setSheet(true)}/> : <PocketSummary {...panel} />}
+          </Drawer.SwipeArea>
+          <Drawer.Portal keepMounted={page !== 'overview' && !!returnPage}>
+            <Drawer.Backdrop className="sheet-dim" />
+            <Drawer.Viewport className="sheet-frame">
+              <Drawer.Popup className="info-sheet">
+                <Drawer.Title className="sr-only">{pages[page]}</Drawer.Title>
+                <div className="grip" aria-hidden><i /></div>
+                <Drawer.Content className="sheet-content">
+                  <Sidebar key={airportSearch} {...panel} dismiss={() => setSheet(false)} />
+                </Drawer.Content>
+              </Drawer.Popup>
+            </Drawer.Viewport>
+          </Drawer.Portal>
+        </Drawer.Root>}
+        <LayerControls {...filters} compact={compact} activeLayers={visibleLayers} statistics={inStatistics}
+          onStatistics={() => inStatistics ? exitStatistics() : chooseStat(national, true)}
+          onToggle={layer => {
+            if (inStatistics) {
+              exitStatistics()
+              enable(layer)
+            } else toggle(setLayers, layer)
+          }} />
+      </div>
+
+      {inStatistics && !sheet && (compact
+        ? <div className="return-list stat-map-picker glass"><MetricPicker {...statistics}/></div>
+        : <div className="stat-map-key glass">
+            <div><b>{statView.definition.label}</b><span><StatCaption view={statView}/></span></div>
+            {collapsed && <div><b>{areaName(statSelection.code)}</b><span>{statNumber(statSelection.metric, statView.value)}</span></div>}
+            <StatKey metric={statSelection.metric}/>
+            {columns && <ColumnNote view={statView}/>}
+          </div>)}
+
+      {compact && !sheet && returnPage && (
+        <button className="return-list glass" onClick={() => {
+          setPage(returnPage)
+          setSheet(true)
+        }}>
+          <ArrowLeft size={16}/> {returnPage === 'flights'
+            ? activeTarget?.kind === 'point' && activeTarget.label ? 'Flytavle · ' + activeTarget.label : 'Tilbage til fly'
+            : pages[returnPage]}
         </button>
-      </nav>
-
-      <footer className="shrink-0 h-9 border-t border-border bg-background/80 backdrop-blur-sm">
-        <NewsTicker />
-      </footer>
-
-      {searchOpen && (
-        <SearchModal onClose={() => setSearchOpen(false)} onSelect={handleSearchSelect} />
       )}
-    </div>
+      {compact && !sheet && !returnPage && layerList && (
+        <button className="return-list layer-shortcut glass" onClick={() => navigate(layerList)}>
+          <List size={16}/> {pages[layerList]} <ChevronRight size={15}/>
+        </button>
+      )}
+
+      <div className="map-navigation">
+        {inStatistics && <div className="zoom view-mode glass">
+          <button className="icon-btn" aria-pressed={columns} aria-label="3D-kort" title={columns ? 'Skift til fladt kort' : 'Skift til 3D-kort'}
+            onClick={() => setStatMode(columns ? '2d' : '3d')}><b>3D</b></button>
+          {columns && <button className="icon-btn" aria-label="Drej kortet" title="Drej kortet (eller træk med højre museknap)"
+            onClick={() => map.current?.rotate()}><RotateCw size={18}/></button>}
+        </div>}
+        <button className="glass icon-btn" aria-label="Vis hele Danmark" title="Vis hele Danmark" onClick={() => {
+          clearFocus()
+          if (inStatistics) setStatSelection(prev => ({ ...prev, code: national.code }))
+          map.current?.home()
+        }}><Scan size={20}/></button>
+        <div className="zoom zoom-steps glass">
+          <button className="icon-btn" aria-label="Zoom ind" onClick={() => map.current?.zoom(1)}><Plus size={19}/></button>
+          <button className="icon-btn" aria-label="Zoom ud" onClick={() => map.current?.zoom(-1)}><Minus size={19}/></button>
+        </div>
+      </div>
+      <NewsReader open={newsOpen} onOpenChange={open => {
+        setNewsOpen(open)
+        if (!open && compact && newsFromSheet.current) setSheet(true)
+      }}/>
+      {searchOpen && <SearchModal onClose={() => setSearchOpen(false)} onSelect={searchSelect} />}
+    </main>
   )
 }
 
-function LiveClock() {
-  const [time, setTime] = useState<string | null>(null)
-
+function LocalClock() {
+  const [time, setTime] = useState<number | undefined>(undefined)
   useEffect(() => {
-    const fmt = () =>
-      new Date().toLocaleTimeString('da-DK', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
-    queueMicrotask(() => setTime(fmt()))
-    const id = setInterval(() => setTime(fmt()), 1000)
-    return () => clearInterval(id)
+    const update = () => setTime(Date.now())
+    queueMicrotask(update)
+    const timer = setInterval(update, 10_000)
+    return () => clearInterval(timer)
   }, [])
-
-  if (!time) return null
-  return <span className="font-mono tabular-nums">{time}</span>
+  return <div className="local-clock glass" title="Dansk tid">
+    <span>{time && dateLabel(time)}</span><b>{timeLabel(time)}</b>
+  </div>
 }
