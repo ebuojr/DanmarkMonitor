@@ -57,7 +57,7 @@ test('the English dictionary holds no untranslated Danish', () => {
   const shared = ['DMI', 'transport', 'Transport', 'Information', 'Offline', 'Live', 'Status', 'Regional', 'Bus', 'Metro', 'Sport', '']
   for (const [path, value] of texts(dictionaries.en)) {
     if (danish[path] === value) assert.ok(shared.includes(value) || path.startsWith('statistics.under'), `${path}: ${value}`)
-    assert.doesNotMatch(value.replaceAll('øre', '').replace('Christiansø', ''), /[æøå]/i, path)
+    assert.doesNotMatch(value.replaceAll('øre', '').replace('Christiansø', '').replace('Sønderborg', ''), /[æøå]/i, path)
   }
 })
 

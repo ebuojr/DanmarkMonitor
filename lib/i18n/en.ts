@@ -124,7 +124,7 @@ export const en: Dictionary = {
     positions: 'Trains and buses are shown at estimated positions. Solar parks, metro and light rail come from OpenStreetMap. Wind farms come from the Danish Energy Agency, the Danish wind industry association and 4C Offshore.',
     statistics: 'Statistics from [Statistics Denmark] and boundaries from [Klimadatastyrelsen, DAGI]. The counters are calculated estimates.',
     ships: 'Live ships from [Open Waters AIS], [AISHub], aisstream.io, BarentsWatch (NLOD) and Fintraffic (CC BY 4.0). If the source fails, a recorded day from the [Danish Maritime Authority] is shown.',
-    flights: 'Flight boards from Copenhagen, Billund and Aarhus airports. Airport positions from OurAirports. Typical flight routes from adsbdb.',
+    flights: 'Flight boards from Billund, Aalborg, Aarhus, Esbjerg and Sønderborg airports. Airport positions from OurAirports. Typical flight routes from adsbdb.',
   },
 
   weather: {
@@ -299,6 +299,7 @@ export const en: Dictionary = {
     cphAway: km => km + ' km away',
     cphOpen: { D: 'All departures at cph.dk', A: 'All arrivals at cph.dk' },
     cphUrl: { D: 'https://www.cph.dk/en/flight-information/departures', A: 'https://www.cph.dk/en/flight-information/arrivals' },
+    ebjNote: 'Mostly helicopters to platforms and wind farms in the North Sea.',
     boardSource: (airport, time) => `${airport} · ${time} Danish time. Choose a flight to see it on the map.`,
     none: 'No flights in this period',
     noDate: 'Date not given',

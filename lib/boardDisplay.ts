@@ -22,6 +22,7 @@ export function expectedDay(flight: BoardFlight, locale: Locale = 'da') {
 }
 
 export function gateLabel({ airport, direction }: Pick<BoardSelection, 'airport' | 'direction'>, locale: Locale = 'da') {
+  if (direction === 'A' && airport === 'AAL') return locale === 'en' ? 'Hall' : 'Hal'
   if (airport !== 'AAR' || direction !== 'A') return 'Gate'
   return locale === 'en' ? 'Baggage' : 'Bagage'
 }

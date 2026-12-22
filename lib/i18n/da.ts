@@ -125,7 +125,7 @@ export const da = {
     positions: 'Tog og busser vises med beregnede positioner. Solparker, metro og letbaner kommer fra OpenStreetMap. Vindmølleparker kommer fra Energistyrelsen, Vindmølleindustrien og 4C Offshore.',
     statistics: 'Danmark i tal · [Danmarks Statistik] og [Klimadatastyrelsen, DAGI]. Tællerne er beregnede skøn.',
     ships: 'Skibe i realtid fra [Open Waters AIS], [AISHub], aisstream.io, BarentsWatch (NLOD) og Fintraffic (CC BY 4.0). Falder kilden ud, vises en optaget dag fra [Søfartsstyrelsen].',
-    flights: 'Flytavler fra København, Billund og Aarhus Lufthavn. Lufthavnspositioner fra OurAirports. Typiske flyruter fra adsbdb.',
+    flights: 'Flytavler fra lufthavnene i Billund, Aalborg, Aarhus, Esbjerg og Sønderborg. Lufthavnspositioner fra OurAirports. Typiske flyruter fra adsbdb.',
   },
 
   weather: {
@@ -300,6 +300,7 @@ export const da = {
     cphAway: (km: string) => km + ' km væk',
     cphOpen: { D: 'Alle afgange på cph.dk', A: 'Alle ankomster på cph.dk' },
     cphUrl: { D: 'https://www.cph.dk/flyinformation/afgange', A: 'https://www.cph.dk/flyinformation/ankomster' },
+    ebjNote: 'Mest helikoptere til platforme og havvindmøller i Nordsøen.',
     boardSource: (airport: string, time: string) => `${airport} · ${time} dansk tid. Vælg et fly for at se det på kortet.`,
     none: 'Ingen fly i tidsrummet',
     noDate: 'Dato ikke oplyst',

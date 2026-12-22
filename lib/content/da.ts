@@ -177,7 +177,7 @@ export const da = {
     list: [
       ['Vejr', '[DMI](https://www.dmi.dk/) og [MET Norway](https://www.met.no/) (CC BY 4.0)'],
       ['Tog, busser og veje', '[Rejseplanen](https://www.rejseplanen.dk/) og [Vejdirektoratet](https://www.vejdirektoratet.dk/)'],
-      ['Fly', '[adsb.lol](https://adsb.lol/), [adsbdb](https://www.adsbdb.com/), [OurAirports](https://ourairports.com/data/) og lufthavnene i København, Billund og Aarhus'],
+      ['Fly', '[adsb.lol](https://adsb.lol/), [adsbdb](https://www.adsbdb.com/), [OurAirports](https://ourairports.com/data/) og lufthavnene i Billund, Aalborg, Aarhus, Esbjerg og Sønderborg'],
       ['Skibe', '[Open Waters AIS](https://openwaters.io/ais/) (gratis til ikke-kommerciel brug) og [Søfartsstyrelsen](http://aisdata.ais.dk/)'],
       ['El', '[Energinet](https://www.energidataservice.dk/), Energistyrelsen, Vindmølleindustrien og 4C Offshore'],
       ['Statistik', '[Danmarks Statistik](https://www.statistikbanken.dk/) (CC BY 4.0)'],

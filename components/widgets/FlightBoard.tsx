@@ -122,6 +122,7 @@ export function FlightBoard({ onFocus, activeTarget, onClear }: Props) {
       : isLoading ? <WidgetSkeleton lines={4} /> : error || !board ?
         <WidgetError label={t.boardUnavailable} /> :
         <>
+          {airport === 'EBJ' && <p className="subtle">{t.ebjNote}</p>}
           <p className="source">{t.boardSource(airport, timeLabel(board.updatedAt))}</p>
           {!flights.length && <p className="subtle">{query ? t.noMatch : t.none}</p>}
           {flights.map((flight, index) => {

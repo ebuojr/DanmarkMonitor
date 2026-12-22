@@ -66,7 +66,7 @@ export interface BoardFlight {
   status: string
 }
 
-export type AirportCode = 'CPH' | 'BLL' | 'AAR'
+export type AirportCode = 'CPH' | 'BLL' | 'AAL' | 'AAR' | 'EBJ' | 'SGD'
 
 export interface AirportBoardResponse {
   data: {

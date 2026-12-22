@@ -415,7 +415,7 @@ input::placeholder { opacity: 1; color: var(--muted-foreground); }
 }
 .interactive-chart svg { height: 100%; }
 .interactive-chart input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: crosshair; }
-.interactive-chart:focus-within { outline: 2px solid var(--blue); }
+.interactive-chart:has(input:focus-visible) { outline: 2px solid var(--blue); }
 .chart-axis { position: relative; padding-bottom: 14px; font-size: 11px; color: var(--muted-foreground); }
 .chart-axis span { position: absolute; }
 .chart-axis span:last-child { right: 0; }

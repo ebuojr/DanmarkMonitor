@@ -11,7 +11,7 @@ export interface AirportPoint {
 // 2026-12-21. Only selected board destinations, rounded to 4 decimal places.
 // Short display labels are never used as lookup keys.
 const points: Record<string, [name: string, longitude: number, latitude: number]> = {
-  AAL: ['Aalborg', 9.8499, 57.0948],
+  AAL: ['Aalborg Lufthavn', 9.8499, 57.0948],
   AAR: ['Aarhus Lufthavn (Tirstrup)', 10.6183, 56.3033],
   ACE: ['Lanzarote', -13.6052, 28.9455],
   ADB: ['Izmir', 27.157, 38.2924],
@@ -55,6 +55,7 @@ const points: Record<string, [name: string, longitude: number, latitude: number]
   DUB: ['Dublin', -6.2621, 53.4287],
   DUS: ['Düsseldorf', 6.7668, 51.2895],
   DXB: ['Dubai', 55.371, 25.2498],
+  EBJ: ['Esbjerg Lufthavn', 8.5534, 55.5259],
   EBL: ['Erbil', 43.9466, 36.236],
   EDI: ['Edinburgh', -3.3723, 55.9501],
   EWR: ['Newark Liberty', -74.1705, 40.6894],
@@ -133,7 +134,7 @@ const points: Record<string, [name: string, longitude: number, latitude: number]
   RVN: ['Rovaniemi', 25.8298, 66.5633],
   SAW: ['Istanbul Sabiha Gökçen', 29.3092, 40.8986],
   SFO: ['San Francisco', -122.3748, 37.6198],
-  SGD: ['Sønderborg', 9.7917, 54.9644],
+  SGD: ['Sønderborg Lufthavn', 9.7917, 54.9644],
   SGN: ['Ho Chi Minh City', 106.652, 10.8188],
   SID: ['Sal', -22.9494, 16.7414],
   SIN: ['Singapore', 103.994, 1.3502],
@@ -177,5 +178,8 @@ export function airportPoint(iata: string): AirportPoint | undefined {
 export const AIRPORTS = {
   CPH: airportPoint('CPH')!,
   BLL: airportPoint('BLL')!,
+  AAL: airportPoint('AAL')!,
   AAR: airportPoint('AAR')!,
+  EBJ: airportPoint('EBJ')!,
+  SGD: airportPoint('SGD')!,
 } satisfies Record<AirportCode, AirportPoint>

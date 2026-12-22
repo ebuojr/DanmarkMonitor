@@ -1,13 +1,19 @@
 import { NextResponse } from 'next/server'
 import { fetchCphBoard } from '@/lib/api/cph'
 import { fetchBllBoard } from '@/lib/api/bll'
+import { fetchAalBoard } from '@/lib/api/aal'
 import { fetchAarBoard } from '@/lib/api/aar'
+import { fetchEbjBoard } from '@/lib/api/ebj'
+import { fetchSgdBoard } from '@/lib/api/sgd'
 import type { AirportCode, BoardFlight } from '@/lib/types/flights'
 
 const FETCHERS: Record<AirportCode, (direction: 'A' | 'D') => Promise<BoardFlight[]>> = {
   CPH: fetchCphBoard,
   BLL: fetchBllBoard,
+  AAL: fetchAalBoard,
   AAR: fetchAarBoard,
+  EBJ: fetchEbjBoard,
+  SGD: fetchSgdBoard,
 }
 
 export async function GET(request: Request) {
@@ -24,13 +30,13 @@ export async function GET(request: Request) {
   }
   const direction = directionParam
 
-  if (codeParam !== 'CPH' && codeParam !== 'BLL' && codeParam !== 'AAR') {
+  if (!Object.hasOwn(FETCHERS, codeParam)) {
     return NextResponse.json(
-      { data: null, error: "code must be 'CPH', 'BLL', or 'AAR'", updatedAt },
+      { data: null, error: 'code must be one of ' + Object.keys(FETCHERS).join(', '), updatedAt },
       { status: 400 }
     )
   }
-  const code = codeParam
+  const code = codeParam as AirportCode
 
   try {
     const flights = await FETCHERS[code](direction)

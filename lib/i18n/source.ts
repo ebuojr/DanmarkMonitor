@@ -78,8 +78,8 @@ export function siteName(name: string, locale: Locale = 'da') {
 const FLIGHT_STATUS: Terms = {
   aflyst: 'Cancelled', afgået: 'Departed', ankommet: 'Arrived', bagage: 'Baggage', boarding: 'Boarding', forsinket: 'Delayed',
   forventet: 'Expected', 'gate lukker': 'Gate closing', 'gate lukket': 'Gate closed', 'gate åben': 'Gate open',
-  'gå til gate': 'Go to gate', landet: 'Landed', lukker: 'Closing', lukket: 'Closed', omdirigeret: 'Diverted',
-  planlagt: 'Scheduled', 'sidste udkald': 'Final call', 'til gate': 'To gate', 'til tiden': 'On time',
+  'gå til gate': 'Go to gate', landet: 'Landed', lettet: 'Departed', lukker: 'Closing', lukket: 'Closed', omdirigeret: 'Diverted',
+  planlagt: 'Scheduled', 'sidste udkald': 'Final call', tidlig: 'Early', 'til gate': 'To gate', 'til tiden': 'On time',
 }
 /** The boards mostly answer in English already, in both versions of the page. */
 export function flightStatus(status: string, locale: Locale = 'da') {
