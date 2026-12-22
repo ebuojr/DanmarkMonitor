@@ -158,7 +158,7 @@ export const en: Content = {
     list: [
       ['Weather', '[DMI](https://www.dmi.dk/) and [MET Norway](https://www.met.no/) (CC BY 4.0)'],
       ['Trains, buses and roads', '[Rejseplanen](https://www.rejseplanen.dk/) and [the Danish Road Directorate](https://www.vejdirektoratet.dk/)'],
-      ['Flights', '[adsb.lol](https://adsb.lol/), [adsbdb](https://www.adsbdb.com/), [OurAirports](https://ourairports.com/data/) and the airports in Billund, Aalborg, Aarhus, Esbjerg and Sønderborg'],
+      ['Flights', '[adsb.lol](https://adsb.lol/), [adsbdb](https://www.adsbdb.com/), [OurAirports](https://ourairports.com/data/) and the airports in Billund, Aarhus and Sønderborg'],
       ['Ships', '[Open Waters AIS](https://openwaters.io/ais/) (free for non-commercial use) and the [Danish Maritime Authority](http://aisdata.ais.dk/)'],
       ['Energy', '[Energinet](https://www.energidataservice.dk/), the Danish Energy Agency, the Danish wind industry association and 4C Offshore'],
       ['Statistics', '[Statistics Denmark](https://www.statbank.dk/) (CC BY 4.0)'],

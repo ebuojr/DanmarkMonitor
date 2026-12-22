@@ -7,7 +7,7 @@ import { useFlightTracking } from '@/lib/hooks/useFlightTracking'
 import { dateLabel, formatNumber, timeLabel } from '@/lib/display'
 import { AIRPORTS, matchBoardFlight, scheduledRoute } from '@/lib/flightNavigation'
 import { boardKey, expectedDay, gateLabel, localTime } from '@/lib/boardDisplay'
-import { copenhagenFlights } from '@/lib/copenhagenFlights'
+import { airborneFlights } from '@/lib/airborneFlights'
 import type { AirportCode, FlightsResponse } from '@/lib/types/flights'
 import type { FocusTarget } from '@/components/map/DenmarkMap'
 import { WidgetSkeleton, WidgetError } from '@/components/ui/widget-state'
@@ -20,9 +20,12 @@ interface Props {
   onClear: () => void
 }
 
-// Copenhagen Airport turns away requests from our server. Aircraft already in
-// the air stand in for its board, and its own page has the full timetable.
-export function CopenhagenBoard({ direction, live, now, loading, activeTarget, onFocus }: {
+// These airports turn away requests from our server. Aircraft already in the air
+// stand in for the board, and the airport's own page has the full timetable.
+const CITIES: Record<'CPH' | 'AAL' | 'EBJ', string> = { CPH: 'København', AAL: 'Aalborg', EBJ: 'Esbjerg' }
+
+export function AirborneBoard({ airport, direction, live, now, loading, activeTarget, onFocus }: {
+  airport: 'CPH' | 'AAL' | 'EBJ'
   direction: 'A' | 'D'
   live: FlightsResponse['data']
   now: number
@@ -33,23 +36,24 @@ export function CopenhagenBoard({ direction, live, now, loading, activeTarget, o
   const locale = useLocale()
   const t = useText().flights
   const Icon = direction === 'D' ? PlaneTakeoff : PlaneLanding
-  const flights = live ? copenhagenFlights(live.aircraft, direction, now) : []
+  const flights = live ? airborneFlights(live.aircraft, airport, direction, now) : []
   return <>
-    <p className="subtle">{t.cphNote[direction]}</p>
+    <p className="subtle">{t.nearNote[direction](cityName(CITIES[airport], locale))}</p>
+    {airport === 'EBJ' && <p className="subtle">{t.ebjNote}</p>}
     {loading ? <WidgetSkeleton lines={4}/> : !live ? <WidgetError label={t.positionsUnavailable}/> : <>
-      <p className="source">{t.cphSource(timeLabel(live.updatedAt))}</p>
-      {!flights.length && <p className="subtle">{t.cphNone[direction]}</p>}
+      <p className="source">{t.nearSource(timeLabel(live.updatedAt))}</p>
+      {!flights.length && <p className="subtle">{t.nearNone[direction]}</p>}
       {flights.map(({ aircraft: a, iata, city, km, landing }) => <button key={a.id} className="map-list-row"
         aria-current={activeTarget?.kind === 'flight' && activeTarget.id === a.id || undefined}
-        onClick={() => onFocus({ kind: 'flight', id: a.id, lat: a.lat, lon: a.lon, board: direction })}>
+        onClick={() => onFocus({ kind: 'flight', id: a.id, lat: a.lat, lon: a.lon, board: { airport, direction } })}>
         <Icon size={17}/>
         <span>{cityName(city, locale)}<small>{[a.callsign, iata].filter(Boolean).join(' · ')}</small></span>
-        <b>{landing === undefined ? t.cphAway(formatNumber(km, 0, locale)) : landing ? t.cphAbout(timeLabel(landing)) : t.cphSoon}</b>
+        <b>{landing === undefined ? t.nearAway(formatNumber(km, 0, locale)) : landing ? t.nearAbout(timeLabel(landing)) : t.nearSoon}</b>
         <ChevronRight size={16}/>
       </button>)}
     </>}
-    <a className="map-list-row" href={t.cphUrl[direction]} target="_blank" rel="noopener noreferrer">
-      <span>{t.cphOpen[direction]}</span><ExternalLink size={16}/>
+    <a className="map-list-row" href={t.nearUrl[airport][direction]} target="_blank" rel="noopener noreferrer">
+      <span>{t.nearOpen[direction](new URL(t.nearUrl[airport][direction]).hostname.replace('www.', ''))}</span><ExternalLink size={16}/>
     </a>
   </>
 }
@@ -58,15 +62,16 @@ export function FlightBoard({ onFocus, activeTarget, onClear }: Props) {
   const locale = useLocale()
   const t = useText().flights
   const selected = activeTarget?.kind === 'board' ? activeTarget.selection : null
-  const cphDirection = activeTarget?.kind === 'flight' ? activeTarget.board : undefined
+  const listed = activeTarget?.kind === 'flight' ? activeTarget.board : undefined
   const [airport, setAirport] = useState<AirportCode>(
-    selected?.airport ?? (cphDirection ? 'CPH' : activeTarget?.kind === 'point' && activeTarget.label || 'BLL'))
-  const [direction, setDirection] = useState<'A' | 'D'>(selected?.direction ?? cphDirection ?? 'D')
-  const [airborne, setAirborne] = useState(activeTarget?.kind === 'flight' && !cphDirection)
+    selected?.airport ?? listed?.airport ?? (activeTarget?.kind === 'point' && activeTarget.label || 'BLL'))
+  const [direction, setDirection] = useState<'A' | 'D'>(selected?.direction ?? listed?.direction ?? 'D')
+  const [airborne, setAirborne] = useState(activeTarget?.kind === 'flight' && !listed)
   const [query, setQuery] = useState('')
   const { live, now, loading } = useFlightTracking()
   const { data, isLoading, error } = useAirportBoard(airport, direction, !airborne)
   const board = data?.data
+  const fallback = error && (airport === 'CPH' || airport === 'AAL' || airport === 'EBJ') ? airport : null
   const match = (text: string) => text.toLowerCase().replace(/\s/g, '').includes(query.toLowerCase().replace(/\s/g, ''))
   const planes = live?.aircraft.filter(a => {
     const route = a.routeMismatch ? null : a.route
@@ -100,7 +105,7 @@ export function FlightBoard({ onFocus, activeTarget, onClear }: Props) {
           <button aria-pressed={direction === 'A'} onClick={() => { switchView(); setDirection('A') }}><PlaneLanding size={16}/>{t.arrivals}</button>
         </div>
       </>}
-      {(airborne || !(error && airport === 'CPH')) && <input type="search" className="road-select" placeholder={airborne ? t.searchLive : t.searchBoard}
+      {(airborne || !fallback) && <input type="search" className="road-select" placeholder={airborne ? t.searchLive : t.searchBoard}
         value={query} onChange={event => setQuery(event.target.value)} aria-label={t.searchLabel} />}
       {airborne ? (
         loading ? <WidgetSkeleton lines={5}/> : !live ? <WidgetError label={t.positionsUnavailable} /> :
@@ -116,8 +121,8 @@ export function FlightBoard({ onFocus, activeTarget, onClear }: Props) {
               <b>{formatNumber(a.alt, 0, locale)} ft</b><ChevronRight size={16}/>
             </button>)}
           </>
-      ) : error && airport === 'CPH' ?
-        <CopenhagenBoard direction={direction} live={live} now={now} loading={loading}
+      ) : fallback ?
+        <AirborneBoard airport={fallback} direction={direction} live={live} now={now} loading={loading}
           activeTarget={activeTarget} onFocus={onFocus}/>
       : isLoading ? <WidgetSkeleton lines={4} /> : error || !board ?
         <WidgetError label={t.boardUnavailable} /> :

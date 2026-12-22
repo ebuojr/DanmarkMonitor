@@ -30,7 +30,7 @@ Check a change with `npm test`, `npm run lint` and `npm run build`.
 | --- | --- |
 | Weather | [DMI](https://www.dmi.dk/), [MET Norway](https://www.met.no/) (CC BY 4.0) |
 | Transport | [Rejseplanen](https://www.rejseplanen.dk/), [Vejdirektoratet](https://www.vejdirektoratet.dk/) |
-| Flights | [adsb.lol](https://adsb.lol/), [adsbdb](https://www.adsbdb.com/), [OurAirports](https://ourairports.com/data/), Billund, Aalborg, Aarhus, Esbjerg and Sønderborg airports |
+| Flights | [adsb.lol](https://adsb.lol/), [adsbdb](https://www.adsbdb.com/), [OurAirports](https://ourairports.com/data/), Billund, Aarhus and Sønderborg airports |
 | Ships | [Open Waters AIS](https://openwaters.io/ais/) (free for non-commercial use), [Danish Maritime Authority](http://aisdata.ais.dk/) |
 | Energy | [Energinet](https://www.energidataservice.dk/), Energistyrelsen, Vindmølleindustrien, 4C Offshore |
 | Statistics | [Danmarks Statistik](https://www.statistikbanken.dk/) (CC BY 4.0) |

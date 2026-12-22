@@ -78,7 +78,7 @@ test('English alerts distinguish translated headings from Danish prose and flag 
 })
 
 test('Copenhagen without a board lists airborne flights and leads to the airport in both languages and directions', async () => {
-  const { CopenhagenBoard } = await import('../components/widgets/FlightBoard.tsx')
+  const { AirborneBoard } = await import('../components/widgets/FlightBoard.tsx')
   for (const [locale, addresses] of [
     ['da', { D: 'flyinformation/afgange', A: 'flyinformation/ankomster' }],
     ['en', { D: 'en/flight-information/departures', A: 'en/flight-information/arrivals' }],
@@ -92,7 +92,7 @@ test('Copenhagen without a board lists airborne flights and leads to the airport
       id: 'a', callsign: 'SAS1', lat: 55, lon: 12.6, alt: 9000, speed: 300, category: '',
       heading: direction === 'A' ? 0 : 180, route: { airline: 'SAS', origin, destination }, routeMismatch: false,
     }]
-    const render = live => renderToStaticMarkup(h(Layout, null, h(CopenhagenBoard, { direction, live, now, onFocus() {} })))
+    const render = live => renderToStaticMarkup(h(Layout, null, h(AirborneBoard, { airport: 'CPH', direction, live, now, onFocus() {} })))
     const link = `href="https://www.cph.dk/${addresses[direction]}" target="_blank" rel="noopener noreferrer"`
     for (const live of [null, { aircraft: [], updatedAt: '' }]) {
       assert.ok(render(live).includes(link))
@@ -116,18 +116,18 @@ test('the flight panel starts at Billund and restores the correct list when reop
   const plane = { kind: 'flight', id: 'a', lat: 55, lon: 12.6 }
   assert.deepEqual(selected(null), ['Flight board', 'BLL', 'Departures'])
   assert.deepEqual(selected(plane), ['In the air'])
-  assert.deepEqual(selected({ ...plane, board: 'A' }), ['Flight board', 'CPH', 'Arrivals'])
-  assert.deepEqual(selected({ ...plane, board: 'D' }), ['Flight board', 'CPH', 'Departures'])
+  assert.deepEqual(selected({ ...plane, board: { airport: 'CPH', direction: 'A' } }), ['Flight board', 'CPH', 'Arrivals'])
+  assert.deepEqual(selected({ ...plane, board: { airport: 'AAL', direction: 'D' } }), ['Flight board', 'AAL', 'Departures'])
 })
 
 test('the Copenhagen list distinguishes loading, expired positions and an empty live feed', async () => {
-  const { CopenhagenBoard } = await import('../components/widgets/FlightBoard.tsx')
+  const { AirborneBoard } = await import('../components/widgets/FlightBoard.tsx')
   const { currentFlights } = await import('../lib/flightNavigation.ts')
   const { default: Layout } = await import('../app/(en)/layout.tsx')
   const now = Date.parse('2026-12-22T13:00:00Z')
   const snapshot = { aircraft: [], updatedAt: new Date(now).toISOString() }
-  const render = (live, loading = false) => renderToStaticMarkup(h(Layout, null, h(CopenhagenBoard, {
-    direction: 'A', live, loading, now, onFocus() {},
+  const render = (live, loading = false) => renderToStaticMarkup(h(Layout, null, h(AirborneBoard, {
+    airport: 'CPH', direction: 'A', live, loading, now, onFocus() {},
   })))
   const loading = render(null, true)
   const stale = render(currentFlights(snapshot, now + 60_001))
@@ -150,4 +150,13 @@ test('source links use supplied destinations in order, escape text and isolate n
   assert.deepEqual([...html.matchAll(/href="([^"]+)"/g)].map(match => match[1]), ['https://example.org/a', 'https://example.org/b'])
   assert.equal(html.match(/target="_blank" rel="noopener noreferrer"/g)?.length, 2)
   assert.match(html, />A &amp; B<\/a> and <a .*>&lt;details&gt;<\/a>/)
+})
+
+test('Aalborg and Esbjerg lists name the airport and link to its own page', async () => {
+  const { AirborneBoard } = await import('../components/widgets/FlightBoard.tsx')
+  const { default: Layout } = await import('../app/(en)/layout.tsx')
+  const live = { aircraft: [], updatedAt: '2026-12-22T13:00:00Z' }
+  const render = airport => renderToStaticMarkup(h(Layout, null, h(AirborneBoard, { airport, direction: 'D', live, now: 0, onFocus() {} })))
+  assert.match(render('AAL'), /from Aalborg now.*href="https:\/\/aal\.dk\/en\/".*All departures at aal\.dk/)
+  assert.match(render('EBJ'), /from Esbjerg now.*helicopters.*All departures at esbjergairport\.dk/)
 })

@@ -71,7 +71,7 @@ type Selected = { kind: 'vehicle'; jid: string; stop?: JourneyStop } | { kind: '
 export type FocusTarget =
   | { kind: 'vehicle'; jid: string; lon: number; lat: number; name: string; type: VehicleType; destination: string }
   /** `board` is set when it was opened from Copenhagen's estimated arrivals or departures. */
-  | { kind: 'flight'; id: string; lon: number; lat: number; board?: 'A' | 'D' }
+  | { kind: 'flight'; id: string; lon: number; lat: number; board?: { airport: AirportCode; direction: 'A' | 'D' } }
   | { kind: 'ship'; id: number; lon: number; lat: number }
   | { kind: 'turbine'; lon: number; lat: number; props: TurbineProps }
   | { kind: 'solar'; lon: number; lat: number; props: SolarProps }

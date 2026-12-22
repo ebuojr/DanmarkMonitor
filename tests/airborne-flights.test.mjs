@@ -8,7 +8,7 @@ registerHooks({
   },
 })
 const { cityName } = await import('../lib/i18n/source.ts')
-const { copenhagenFlights, minutesToLanding } = await import('../lib/copenhagenFlights.ts')
+const { airborneFlights, minutesToLanding } = await import('../lib/airborneFlights.ts')
 
 const now = Date.parse('2026-12-22T13:02:00Z')
 const place = (iata, municipality = '') => ({ iata, municipality, name: '', lat: 0, lon: 0, countryIso: '' })
@@ -16,7 +16,7 @@ const plane = (id, from, to, changes = {}) => ({
   id, callsign: id, lat: 54.2, lon: 12.656, alt: 20000, heading: 0, speed: 400, category: '',
   route: { airline: '', origin: place(from), destination: place(to) }, routeMismatch: false, ...changes,
 })
-const ids = (aircraft, direction) => copenhagenFlights(aircraft, direction, now).map(f => f.aircraft.id)
+const ids = (aircraft, direction) => airborneFlights(aircraft, 'CPH', direction, now).map(f => f.aircraft.id)
 
 test('Copenhagen keeps only confirmed routes in the chosen direction, nearest first', () => {
   const aircraft = [
@@ -37,16 +37,16 @@ test('a distant aircraft on the opposite course is flying another leg, but turns
 })
 
 test('landing times are rounded, never in the past, and only given to arrivals', () => {
-  const [far] = copenhagenFlights([plane('far', 'MUC', 'CPH')], 'A', now)
+  const [far] = airborneFlights([plane('far', 'MUC', 'CPH')], 'CPH', 'A', now)
   assert.equal(far.landing % 300_000, 0)
   assert.ok(far.landing > now && far.landing < now + 40 * 60_000)
-  const [near] = copenhagenFlights([plane('near', 'MUC', 'CPH', { lat: 55.55 })], 'A', now)
+  const [near] = airborneFlights([plane('near', 'MUC', 'CPH', { lat: 55.55 })], 'CPH', 'A', now)
   assert.equal(near.landing, null)
-  const [out] = copenhagenFlights([plane('out', 'CPH', 'MUC', { heading: 180 })], 'D', now)
+  const [out] = airborneFlights([plane('out', 'CPH', 'MUC', { heading: 180 })], 'CPH', 'D', now)
   assert.equal(out.landing, undefined)
   for (let minute = 0; minute < 5; minute++) for (let km = 1; km < 400; km += 7) {
     const at = now + minute * 60_000
-    const [f] = copenhagenFlights([plane('x', 'MUC', 'CPH', { lat: 55.6179 - km / 111.2 })], 'A', at)
+    const [f] = airborneFlights([plane('x', 'MUC', 'CPH', { lat: 55.6179 - km / 111.2 })], 'CPH', 'A', at)
     assert.ok(f.landing === null || f.landing > at)
   }
 })
@@ -58,14 +58,20 @@ test('the estimate grows with distance and tolerates a slow or missing speed', (
 })
 
 test('city names come from our own list, then from the route', () => {
-  const [known] = copenhagenFlights([plane('a', 'MUC', 'CPH')], 'A', now)
+  const [known] = airborneFlights([plane('a', 'MUC', 'CPH')], 'CPH', 'A', now)
   assert.equal(known.city, 'Munich')
   assert.equal(cityName(known.city, 'da'), 'München')
   assert.equal(cityName(known.city, 'en'), 'Munich')
   assert.equal(cityName('Belgrade', 'da'), 'Beograd')
   assert.equal(cityName('München', 'en'), 'Munich')
   const route = { airline: '', origin: place('ZZZ', 'Somewhere'), destination: place('CPH') }
-  assert.equal(copenhagenFlights([plane('b', '', '', { route })], 'A', now)[0].city, 'Somewhere')
+  assert.equal(airborneFlights([plane('b', '', '', { route })], 'CPH', 'A', now)[0].city, 'Somewhere')
   route.origin = { ...place('', ''), name: 'Some Airfield' }
-  assert.equal(copenhagenFlights([plane('c', '', '', { route })], 'A', now)[0].city, 'Some Airfield')
+  assert.equal(airborneFlights([plane('c', '', '', { route })], 'CPH', 'A', now)[0].city, 'Some Airfield')
+})
+
+test('the same list works for the other airports that refuse our server', () => {
+  const planes = [plane('cph', 'MUC', 'CPH'), plane('aal', 'AMS', 'AAL', { lat: 56.9, lon: 9.85, heading: 0 }), plane('ebj', 'EBJ', 'ABZ', { lat: 55.6, lon: 8.3, heading: 280 })]
+  assert.deepEqual(airborneFlights(planes, 'AAL', 'A', now).map(f => [f.aircraft.id, f.iata]), [['aal', 'AMS']])
+  assert.deepEqual(airborneFlights(planes, 'EBJ', 'D', now).map(f => [f.aircraft.id, f.iata]), [['ebj', 'ABZ']])
 })
