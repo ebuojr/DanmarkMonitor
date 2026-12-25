@@ -29,6 +29,8 @@
 
 html:root {
   --visible-top: 0px;
+  /* How far the map continues behind Safari's bars. See useVisibleViewport. */
+  --bleed: 0px;
   --app-height: min(100vh, var(--visible-height, 100vh));
   --panel-radius: 12px;
   --button-radius: 7px;
@@ -119,6 +121,7 @@ input::placeholder { opacity: 1; color: var(--muted-foreground); }
 }
 .monitor[data-collapsed="true"] { --panel-space: 0px; }
 .monitor[data-style="dark"] { background: #080b10; }
+.map-stage { position: relative; width: 100%; height: 100%; overflow: hidden; }
 .map-surface { position: absolute; inset: 0; }
 .map-frame {
   position: absolute;
@@ -137,7 +140,7 @@ input::placeholder { opacity: 1; color: var(--muted-foreground); }
   font-size: 12px; font-weight: 500; padding: 6px 10px; pointer-events: none;
 }
 .monitor:has(.map-detail) .map-notice[data-alert="false"] { display: none; }
-.map-surface .maplibregl-ctrl-bottom-right { bottom: 0; right: 3px; }
+.map-surface .maplibregl-ctrl-bottom-right { bottom: var(--bleed); right: 3px; }
 .map-surface .maplibregl-ctrl-attrib.maplibregl-compact {
   margin: 0 5px 1px; border-radius: var(--small-radius); background: var(--background); color: var(--muted-foreground); font-size: 10px;
 }
@@ -268,9 +271,11 @@ input::placeholder { opacity: 1; color: var(--muted-foreground); }
 .wide-action, .text-action { color: var(--blue); font-weight: 500; font-size: 13px; }
 .wide-action { width: 100%; background: var(--blue-soft); margin-top: 12px; min-height: 42px; }
 .text-action { display: inline-flex; align-items: center; gap: 5px; justify-content: center; min-height: 36px; }
+.search-dim { position: fixed; inset: 0; z-index: 50; background: rgb(0 0 0 / 30%); }
 .search-panel {
-  position: fixed; z-index: 51; top: calc(var(--visible-top) + max(min(8dvh, var(--app-height) * .05), env(safe-area-inset-top))); left: 50%; translate: -50% 0;
-  width: min(540px, calc(100vw - 24px)); max-height: calc(var(--app-height) * .88);
+  --search-top: max(min(8dvh, var(--app-height) * .05), env(safe-area-inset-top));
+  position: fixed; z-index: 51; top: calc(var(--visible-top) + var(--search-top)); left: 50%; translate: -50% 0;
+  width: min(540px, calc(100vw - 24px)); max-height: min(var(--app-height) * .88, var(--app-height) - var(--search-top) - 8px);
   display: flex; flex-direction: column; overflow: hidden;
 }
 .search-panel input { min-width: 0; }
@@ -573,7 +578,7 @@ input::placeholder { opacity: 1; color: var(--muted-foreground); }
   .monitor:has(.return-list) .map-notice[data-alert=true] { top: calc(var(--top) + var(--control-h) + 58px); }
   .map-frame { inset: calc(var(--top) + var(--control-h) + 40px) calc(var(--right) + 36px) calc(var(--bottom) + var(--dock-h) + 108px) calc(var(--left) + 36px); }
   .map-navigation { bottom: calc(var(--bottom) + var(--dock-h) + 112px); gap: 8px; }
-  .map-surface .maplibregl-ctrl-bottom-right { bottom: calc(var(--bottom) + var(--dock-h) + var(--pocket-h) + 6px); right: var(--right); }
+  .map-surface .maplibregl-ctrl-bottom-right { bottom: calc(var(--bleed) + var(--bottom) + var(--dock-h) + var(--pocket-h) + 6px); right: var(--right); }
   .monitor:has(.map-detail) .map-frame {
     bottom: calc(var(--bottom) + var(--dock-h) + var(--card-gap) + var(--detail-height, calc(var(--app-height) * .42)) + 32px);
     top: calc(var(--top) + var(--control-h) + 62px);
@@ -582,7 +587,7 @@ input::placeholder { opacity: 1; color: var(--muted-foreground); }
   /* That top row is only needed for the button back to a list. */
   .monitor:has(.map-detail):not(:has(.return-list)) .map-frame { top: calc(var(--top) + var(--control-h) + 16px); }
   .monitor:has(.map-detail) .map-surface .maplibregl-ctrl-bottom-right {
-    bottom: calc(var(--bottom) + var(--dock-h) + var(--card-gap) + var(--detail-height, calc(var(--app-height) * .42)) + 4px);
+    bottom: calc(var(--bleed) + var(--bottom) + var(--dock-h) + var(--card-gap) + var(--detail-height, calc(var(--app-height) * .42)) + 4px);
   }
   .map-detail { right: auto; width: min(calc(100% - var(--left) - var(--right)), 510px); top: auto; bottom: calc(var(--bottom) + var(--dock-h) + var(--card-gap)); max-height: calc(var(--app-height) * .42); left: 50%; translate: -50% 0; }
   .map-detail button { min-width: 40px; min-height: 40px; }
@@ -704,7 +709,7 @@ input::placeholder { opacity: 1; color: var(--muted-foreground); }
   .map-frame { top: calc(var(--top) + var(--control-h) + 46px); bottom: calc(var(--bottom) + var(--dock-h) + 25px); }
   .map-navigation { top: auto; bottom: calc(var(--bottom) + var(--dock-h) + 35px); }
   .map-surface .maplibregl-ctrl-bottom-right,
-  .monitor:has(.map-detail) .map-surface .maplibregl-ctrl-bottom-right { bottom: calc(var(--bottom) + var(--dock-h) + 2px); right: 0; }
+  .monitor:has(.map-detail) .map-surface .maplibregl-ctrl-bottom-right { bottom: calc(var(--bleed) + var(--bottom) + var(--dock-h) + 2px); right: env(safe-area-inset-right); }
   .info-sheet { max-height: calc(var(--app-height) * .94); }
   .pocket-wrap { left: var(--left); translate: none; bottom: auto; top: calc(var(--top) + 52px); width: fit-content; }
   .monitor:not(:has(.map-detail)) .return-list { top: calc(var(--top) + 106px); }
@@ -748,3 +753,23 @@ input::placeholder { opacity: 1; color: var(--muted-foreground); }
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
   button:active { scale: 1; }
 }
+
+/* iPhone Safari: the page is taller than the screen and rests scrolled down, so
+   the map shows behind the see-through bars. One finger never scrolls the page.
+   Full-width fixed elements would make Safari paint its bars in a solid colour. */
+html[data-iphone] { height: auto; overflow: visible !important; background: #d2d4d5; }
+html[data-iphone].dark { background: #0a0b0f; }
+html[data-iphone] body {
+  position: static; height: var(--page-height); overflow: visible !important;
+  background: none; touch-action: pinch-zoom;
+}
+html[data-iphone] .monitor {
+  position: absolute; top: calc(var(--page-top) + var(--visible-top));
+  overflow: visible; background: none;
+}
+html[data-iphone] .map-stage { overflow: visible; }
+html[data-iphone] :is(.map-surface, .city-pins) {
+  position: absolute; inset: calc(var(--bleed) * -1) 0; width: auto; height: auto; overflow: hidden;
+}
+html[data-iphone] .sheet-frame { position: absolute; top: calc(var(--page-top) + var(--visible-top)); }
+html[data-iphone] :is(.sheet-dim, .news-dim, .search-dim) { position: absolute; inset: 0 0 auto; height: var(--page-height); }

@@ -29,7 +29,7 @@ export function CityMarkers({ map, cities, selected, onSelect }: Props) {
       .sort((a, b) => Number(visible[b].city.name === selected) - Number(visible[a].city.name === selected))
     const place = () => {
       const shown: { x: number; y: number }[] = []
-      const { clientWidth, clientHeight } = map.getContainer()
+      const { clientWidth, clientHeight, offsetTop } = map.getContainer()
       const moving = map.isMoving()
       for (const index of order) {
         const { city } = visible[index]
@@ -38,6 +38,8 @@ export function CityMarkers({ map, cities, selected, onSelect }: Props) {
           shown.some(p => Math.abs(x - p.x) < 82 && Math.abs(y - p.y) < 63)
         const element = nodes[index]
         element.dataset.hidden = String(hide)
+        // On iPhone the map continues behind Safari's bars, where focus would be lost.
+        element.tabIndex = y < -offsetTop - 30 || y > clientHeight + offsetTop + 50 ? -1 : 0
         // Whole pixels are sharper at rest but would tremble during a flight.
         element.style.translate = moving ? `${x}px ${y}px` : `${Math.round(x)}px ${Math.round(y)}px`
         if (!hide) shown.push({ x, y })

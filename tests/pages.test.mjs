@@ -42,6 +42,7 @@ const { homeData, jsonLd, pageData, pageMetadata } = await import('../lib/seo.ts
 const { content } = await import('../lib/content/index.ts')
 const { dictionaries } = await import('../lib/i18n/locale.ts')
 const { homeMetadata, siteMetadata, RootDocument } = await import('../app/document.tsx')
+const { placePageScript } = await import('../lib/safariBars.ts')
 const { default: sitemap } = await import('../app/sitemap.ts')
 const { default: robots } = await import('../app/robots.ts')
 const { isInHour, priceHours, priceRange } = await import('../lib/price-hours.ts')
@@ -103,6 +104,19 @@ test('each page has its own title, canonical, alternates and complete link previ
   for (const key of ['alternates', 'robots', 'openGraph', 'twitter']) assert.equal(siteMetadata[key], undefined)
 })
 
+test('the Home Screen manifest requests standalone mode and points to correctly sized PNGs', async () => {
+  const { default: manifest } = await import('../app/manifest.ts')
+  const { display, icons } = manifest()
+  assert.equal(display, 'standalone')
+  for (const size of [192, 512]) {
+    const icon = icons.find(item => item.sizes === `${size}x${size}` && item.type === 'image/png')
+    assert.ok(icon, `missing ${size}px icon`)
+    const png = readFileSync(new URL('../public' + icon.src, import.meta.url))
+    assert.equal(png.toString('ascii', 1, 4), 'PNG')
+    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [size, size])
+  }
+})
+
 test('the sitemap lists every page once with both languages and no invented dates', () => {
   const entries = sitemap()
   assert.deepEqual(entries.map(entry => entry.url).sort(), pages.map(page => absoluteUrl(page.path)).sort())
@@ -155,11 +169,21 @@ test('a map link accepts only known views', () => {
 })
 
 for (const locale of locales) {
+  test(`${locale} sends the iPhone setup before the first map element`, async () => {
+    const { default: Home } = await import(`../app/(${locale})${locale === 'en' ? '/en' : ''}/page.tsx`)
+    const html = render(locale, h(Home))
+    const script = `<script>${placePageScript}</script>`
+    const monitor = html.indexOf('class="monitor"')
+    assert.ok(monitor > 0)
+    assert.ok(html.slice(0, monitor).includes(script))
+  })
+
   test(`${locale} pages have one heading, their own language link and working internal links`, () => {
     const other = locale === 'da' ? 'en' : 'da'
     const paths = new Set(pages.filter(page => page.locale === locale).map(page => page.path))
     for (const topic of subpages) {
       const html = render(locale, topic === 'about' ? h(AboutPage, { locale }) : h(ContentPage, { topic, locale }))
+      assert.ok(!html.includes(placePageScript), topic)
       assert.ok(html.includes(`<html lang="${locale}"`))
       assert.equal(html.match(/<h1/g).length, 1)
       assert.ok(html.includes(`href="${routes[topic][other]}" hrefLang="${other}"`), topic)

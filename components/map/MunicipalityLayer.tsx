@@ -182,7 +182,7 @@ export function MunicipalityLayer({ map, epoch, view, select, viewport, columns 
       const heights = rows.flatMap(row => [Number(row.code), statHeight(domain, row.value)])
       const share: Expression = ['match', ['get', 'code'], ...heights, 0]
       // Pixels at any zoom, so a selected city never towers past the camera.
-      const tallest = Math.min(170, map.getContainer().clientHeight * 0.19)
+      const tallest = Math.min(170, map.getContainer().parentElement!.clientHeight * 0.19)
       map.setPaintProperty(area, 'fill-extrusion-color', color)
       map.setPaintProperty(area, 'fill-extrusion-height', columnHeight(share, tallest))
       map.setPaintProperty(hover, 'fill-extrusion-base', columnHeight(share, tallest))
@@ -198,7 +198,7 @@ export function MunicipalityLayer({ map, epoch, view, select, viewport, columns 
     map.setFilter(label, ['!=', ['get', 'code'], Number(code)])
     map.setFilter(chosenLabel, ['==', ['get', 'code'], Number(code)])
     const own = rows.find(row => row.code === code)
-    const lift = columns && own ? statHeight(domain, own.value) * Math.min(170, map.getContainer().clientHeight * 0.19) : 0
+    const lift = columns && own ? statHeight(domain, own.value) * Math.min(170, map.getContainer().parentElement!.clientHeight * 0.19) : 0
     // The label belongs on the roof, which rises on screen as the map tilts.
     const raise = () => {
       if (map.style && map.getLayer(chosenLabel)) {

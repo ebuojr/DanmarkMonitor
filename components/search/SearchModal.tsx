@@ -65,7 +65,7 @@ export function SearchModal({ onClose, onSelect }: Props) {
   return (
     <Dialog.Root open onOpenChange={open => { if (!open) onClose() }}>
       <Dialog.Portal>
-        <Dialog.Backdrop className="fixed inset-0 z-50 bg-black/30" />
+        <Dialog.Backdrop className="search-dim" />
         <Dialog.Popup initialFocus={inputRef} className="search-panel glass">
         <Dialog.Title className="sr-only">{t.title}</Dialog.Title>
         <div className="flex items-center gap-2 border-b border-border px-3.5 py-1.5">

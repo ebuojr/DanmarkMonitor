@@ -18,8 +18,9 @@ import { pageMetadata, SITE_NAME } from '@/lib/seo'
 export const siteViewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
-  // Let iOS account for the host browser's bars and sensor housing once.
-  viewportFit: 'contain',
+  // Draw to the edges of the screen. Controls keep clear of the sensor housing
+  // with `env(safe-area-inset-*)`; see `useVisibleViewport` for Safari's bars.
+  viewportFit: 'cover',
   interactiveWidget: 'resizes-content',
   themeColor: '#000000',
 }
@@ -31,6 +32,8 @@ export const siteMetadata: Metadata = {
   title: SITE_NAME,
   authors: [{ name: 'DanmarkMonitor' }],
   creator: 'DanmarkMonitor',
+  // On the iPhone Home Screen the map continues behind the clock.
+  appleWebApp: { title: SITE_NAME, statusBarStyle: 'black-translucent' },
 }
 
 export function homeMetadata(locale: Locale): Metadata {
@@ -40,7 +43,8 @@ export function homeMetadata(locale: Locale): Metadata {
 
 export function RootDocument({ locale, children }: { locale: Locale; children: React.ReactNode }) {
   return (
-    <html lang={locale} className="dark">
+    // `SafariBars` marks the element before React starts.
+    <html lang={locale} className="dark" suppressHydrationWarning>
       <body className="overflow-hidden antialiased">
         <LocaleProvider locale={locale}>{children}</LocaleProvider>
       </body>

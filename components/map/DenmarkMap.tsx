@@ -1242,7 +1242,7 @@ export const DenmarkMap = forwardRef<DenmarkMapHandle, Props>(function DenmarkMa
   }, [selected, popupInfo, mapReady, selectedFlight?.id])
 
   return (
-    <div className="relative size-full overflow-hidden">
+    <div className="map-stage">
       <div ref={containerRef} className="size-full map-surface" />
       <div ref={frameRef} className="map-frame" aria-hidden />
       {mapReady && statistics && viewportRef.current && (
